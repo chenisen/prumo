@@ -16,7 +16,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from provenance import foreign_references, check
+from provenance import HANDED_TO_REVIEWERS, foreign_references, check
 
 OWN = {
     "repo": "repo-x",
@@ -143,6 +143,62 @@ class TestTheFileLevelCheck(unittest.TestCase):
     def test_a_file_that_is_not_there_is_not_a_problem(self):
         d = package()
         self.assertEqual([], check(d, [d / "absent.json"]))
+
+
+class TestWhatTheSpineHandedOverIsNotForeign(unittest.TestCase):
+    """Replay of 2026-12-07: a reviewer's nit said "the pattern item 12300 took out of this
+    path", the review's item never named 12300, and the conclude stopped. The id came from
+    the repository's own profile — an anchor's note — which the workflow inlines whole into
+    every reviewer's prompt. Running the reviewer again, the remedy the stop prints, hands
+    it the same profile."""
+
+    PROFILE = ("anchors:\n  A10:\n    cards:\n    - 12300\n    note: >-\n"
+               "      Item 12300 (commit feed1234beef) took the read out of the loop.\n")
+    QUOTE = "the pattern item 12300 (commit feed1234beef) took out of this path"
+
+    def handed(self):
+        d = package()
+        (d / "profile.yml").write_text(self.PROFILE, encoding="utf-8")
+        return d
+
+    def test_a_reviewer_quoting_the_profile_speaks_about_this_review(self):
+        found = foreign_references(self.QUOTE, self.handed(), handed=HANDED_TO_REVIEWERS)
+        self.assertEqual([], found)
+
+    def test_an_id_the_profile_never_names_is_still_caught(self):
+        found = foreign_references("revisão do item 70707, diff dead9999beef",
+                                   self.handed(), handed=HANDED_TO_REVIEWERS)
+        self.assertEqual([{"kind": "sha", "value": "dead9999beef"},
+                          {"kind": "item", "value": "70707"}], found)
+
+    def test_who_was_not_handed_the_profile_may_not_quote_it(self):
+        """The manual planner gets the anchors without their cards and is told an id in
+        a note is history, never to be written in a script: for its file the stop is that
+        instruction done in code."""
+        found = foreign_references(self.QUOTE, self.handed())
+        self.assertEqual([{"kind": "sha", "value": "feed1234beef"},
+                          {"kind": "item", "value": "12300"}], found)
+
+    def test_the_file_level_check_takes_what_was_handed(self):
+        d = self.handed()
+        f = d / "findings.json"
+        f.write_text(json.dumps([{"claim": self.QUOTE}]), encoding="utf-8")
+        self.assertEqual([], check(d, [f], handed=HANDED_TO_REVIEWERS))
+        self.assertEqual(1, len(check(d, [f])))
+
+    def test_the_conclude_reads_each_file_against_what_its_author_was_handed(self):
+        import review
+        d = self.handed()
+        for name in ("findings.json", "conventions_observed.json", "scripts_manual.json"):
+            (d / name).write_text(json.dumps([{"claim": self.QUOTE}]), encoding="utf-8")
+        problems = review.outputs_about_another_review(d)
+        self.assertEqual(1, len(problems))
+        self.assertIn("scripts_manual.json", problems[0])
+
+    def test_a_package_without_the_handed_files_keeps_the_old_rule(self):
+        found = foreign_references("revisão do item 70707", package(),
+                                   handed=HANDED_TO_REVIEWERS)
+        self.assertEqual([{"kind": "item", "value": "70707"}], found)
 
 
 if __name__ == "__main__":

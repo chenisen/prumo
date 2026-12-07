@@ -129,6 +129,9 @@ A decision a person takes on a finding goes to `resolutions.json` in the package
 - **A review speaks about its own item and nothing else.** `provenance.py` checks what the
   agents returned at `conclude`: another review's commit, another proposal or an item its
   own item never names stops the run. Do not hand-edit the ids — run that agent again.
+  What the workflow itself inlined into a reviewer's prompt — the profile and the
+  knowledge file — is that reviewer's own text and may be quoted; the manual planner is
+  handed less, and its scripts are read against the item alone.
 - An empty diff is a stop, not a clean review.
 
 ## The profile and what the reviews learn

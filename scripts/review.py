@@ -983,6 +983,19 @@ def _agent_tokens(cost_per_agent: dict, suffix: str):
     return sum(rows) if rows else None
 
 
+def outputs_about_another_review(package: pathlib.Path) -> list[str]:
+    """One line per agent-written file of this package that speaks about another review.
+
+    The reviewers were handed the profile and the knowledge file whole, and may quote
+    them; the manual planner was handed the anchors without their history and told never
+    to write an id from a note, so its file is read against the item alone."""
+    import provenance
+    return (provenance.check(package, [package / "findings.json",
+                                       package / "conventions_observed.json"],
+                             handed=provenance.HANDED_TO_REVIEWERS)
+            + provenance.check(package, [package / "scripts_manual.json"]))
+
+
 def conclude(args) -> int:
     package = pathlib.Path(args.package)
     readings: list[dict] = []
@@ -1016,10 +1029,7 @@ def conclude(args) -> int:
     # delivery. This STOPS rather than warns: a report that mixes two deliveries is
     # shaped exactly like a correct one, which makes it the worst thing this method can
     # produce. Checked here because this is the last gate before the judge reads them.
-    import provenance
-    contaminated = provenance.check(package, [package / "findings.json",
-                                              package / "scripts_manual.json",
-                                              package / "conventions_observed.json"])
+    contaminated = outputs_about_another_review(package)
     if contaminated:
         for line in contaminated:
             print(t("review.impediment", reason=line))

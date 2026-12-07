@@ -29,6 +29,13 @@ What counts as foreign, and why each rule is shaped the way it is:
     first — and flagging that would make the check cry wolf on the item's own words. An
     id that appears in the OUTPUT and nowhere in the item came from somewhere else.
 
+What the spine itself put in an agent's prompt is that agent's own text, for the same
+reason the item is: the workflow inlines the repository's profile and its knowledge file
+into every reviewer's prompt, and a profile's note may name the earlier item and the commit
+that taught it a class. A reviewer that quotes that note is quoting this review. The caller
+says what each file's author was handed (`handed`); nothing is assumed, because the manual
+planner is handed less and told never to write those ids.
+
 Usage:
     provenance.py --package DIR FILE...
 """
@@ -77,6 +84,18 @@ def _delivery_hex(package: pathlib.Path) -> set[str]:
     return set(RE_SHA.findall(patch.read_text(encoding="utf-8", errors="ignore")))
 
 
+# What the workflow inlines whole into every reviewer's prompt, beside the item. On
+# 2026-12-07 a reviewer's nit quoted an anchor's note — "the pattern item X took out of
+# this path" — and the conclude stopped on an id the item never names. The remedy the stop
+# prints, running the reviewer again, hands it the same profile.
+HANDED_TO_REVIEWERS = ("profile.yml", "knowledge.md")
+
+
+def _read_all(package: pathlib.Path, names) -> str:
+    return " ".join((package / name).read_text(encoding="utf-8", errors="ignore")
+                    for name in names if (package / name).exists())
+
+
 # From this many digits on, an item id is a shape of its own; below it, it is any number.
 LONG_ID = 4
 
@@ -100,9 +119,10 @@ def _proposal_shape(origin: str) -> re.Pattern | None:
     return re.compile(re.escape(origin).replace(re.escape(n), r"(\d+)", 1))
 
 
-def foreign_references(text: str, package: pathlib.Path) -> list[dict]:
+def foreign_references(text: str, package: pathlib.Path, handed=()) -> list[dict]:
     """Everything in `text` that belongs to another review. Empty means it speaks only
-    about this one."""
+    about this one. `handed` names the package files the spine put in the prompt of
+    whoever wrote `text`."""
     manifest = read_json(package / "manifest.json")
     own = _own_shas(manifest)
     delivery = _delivery_hex(package)
@@ -113,8 +133,8 @@ def foreign_references(text: str, package: pathlib.Path) -> list[dict]:
     # own branch in a comment stopped the conclude twice, because the manual planner
     # quoted the item; the remedy was to keep commits out of the item, which is a rule
     # about how a team writes its cards, not about this review.
-    said = " ".join((package / name).read_text(encoding="utf-8", errors="ignore")
-                    for name in ("item.md", "proposal.md") if (package / name).exists())
+    handed_over = _read_all(package, handed)
+    said = _read_all(package, ("item.md", "proposal.md")) + " " + handed_over
     for sha in dict.fromkeys(RE_SHA.findall(text)):
         if not _is_own(sha, own) and sha not in delivery and sha not in said:
             out.append({"kind": "sha", "value": sha})
@@ -130,7 +150,7 @@ def foreign_references(text: str, package: pathlib.Path) -> list[dict]:
     item_path = package / "item.md"
     if item_id and item_path.exists():
         # Only ids shaped like ours, and only those the item itself never names.
-        said_by_the_item = item_path.read_text(encoding="utf-8")
+        said_by_the_item = item_path.read_text(encoding="utf-8") + " " + handed_over
         digits = len(item_id)
         reference = re.compile(r"(?i)(?:#|\b(?:item|card|issue|ticket)\s+#?)(\d{%d})(?![\w.])" % digits)
         if digits >= LONG_ID:
@@ -155,13 +175,14 @@ def foreign_references(text: str, package: pathlib.Path) -> list[dict]:
     return out
 
 
-def check(package: pathlib.Path, files: list[pathlib.Path]) -> list[str]:
-    """One readable line per file that speaks about another review."""
+def check(package: pathlib.Path, files: list[pathlib.Path], handed=()) -> list[str]:
+    """One readable line per file that speaks about another review. `handed` is what the
+    authors of these files were given, as in `foreign_references`."""
     problems = []
     for f in files:
         if not f.exists():
             continue
-        foreign = foreign_references(f.read_text(encoding="utf-8"), package)
+        foreign = foreign_references(f.read_text(encoding="utf-8"), package, handed)
         if foreign:
             problems.append(t("provenance.contaminated", file=f.name,
                               refs=", ".join(f"{r['kind']} {r['value']}" for r in foreign[:6])))
