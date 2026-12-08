@@ -232,6 +232,35 @@ const FINDINGS_SCHEMA = {
   },
 }
 
+// The one reviewer that reads as the person who will use the interface also returns its
+// reading of the delivery as a whole, in that person's terms. Only it is asked: the same
+// field offered to every reviewer would come back filled by readers who never looked at
+// a screen. The reading is prose for the report and for whoever verifies the delivery
+// running — it reaches no gate; what holds is a finding, like anyone else's.
+const EXPERIENCE_REVIEWER = 'ux-usability-reviewer'
+const EXPERIENCE_SCHEMA = {
+  ...FINDINGS_SCHEMA,
+  required: [...FINDINGS_SCHEMA.required, 'experience'],
+  properties: {
+    ...FINDINGS_SCHEMA.properties,
+    experience: {
+      type: 'object',
+      required: ['journey', 'reading', 'strengths', 'on_screen'],
+      additionalProperties: false,
+      properties: {
+        // Who uses what changed, and to get what done.
+        journey: { type: 'string' },
+        // How the delivery serves that journey: what it gets right, where it leaves the
+        // person without an answer.
+        reading: { type: 'string' },
+        strengths: { type: 'array', items: { type: 'string' } },
+        // What only the running interface can settle. It goes to the manual plan.
+        on_screen: { type: 'array', items: { type: 'string' } },
+      },
+    },
+  },
+}
+
 const VERIFICATION_SCHEMA = {
   type: 'object',
   required: ['verdict', 'reason', 'evidence', 'attributable', 'consequence_kind'],
@@ -545,7 +574,7 @@ const review = async (r) => {
     agentType: agentFor(r.agent),
     label: r.agent,
     phase: 'Review',
-    schema: FINDINGS_SCHEMA,
+    schema: r.agent === EXPERIENCE_REVIEWER ? EXPERIENCE_SCHEMA : FINDINGS_SCHEMA,
     ...(r.model ? { model: r.model } : {}),
     // `max_turns` travels in the plan for the record, but the harness takes no per-call
     // turn cap (agent() accepts label/phase/schema/model/effort/isolation/agentType, and
@@ -611,6 +640,14 @@ const raised = plan.reviewers.flatMap((r, i) =>
   (reviews[i]?.findings || []).map((f, n) => ({ ...f, reviewer: r.agent, rule: f.rule ?? null,
                                                 id: `${tags[i]}-${taken(tags[i]) + n + 1}` })))
 const conventionsObserved = alive.flatMap((r) => r.conventions_observed || [])
+// Read by index for the same reason `silent` is: the plan says who answered what.
+const experience = (() => {
+  const i = plan.reviewers.findIndex((r) => r.agent === EXPERIENCE_REVIEWER)
+  const e = i >= 0 ? reviews[i]?.experience : null
+  return e ? { ...e, reviewer: EXPERIENCE_REVIEWER } : null
+})()
+const onScreen = (experience?.on_screen ?? []).filter(Boolean)
+if (experience) log(`usability reading returned; ${onScreen.length} point(s) only the running screen settles`)
 // One reading per criterion: `not_met` from anyone wins, then `met` with a record,
 // else what the extractor said. A `met` with no record is a claim and is dropped.
 const criteriaVerdicts = (() => {
@@ -915,6 +952,15 @@ const scripts = templatable
       `Anything else of the profile is at ${bundle}/profile.yml, under the same rule.`,
       `Criteria from the item: ${bundle}/criteria.json`,
       `The item itself: ${bundle}/item.md`,
+      // What the usability reading could not settle from code. It belongs in the script
+      // of the interface class, as steps a person takes on the screen — a second script
+      // for the same screen would send QA through the same flow twice.
+      onScreen.length
+        ? 'The reviewer that read the interface as its user could not settle these from ' +
+          'the code alone; each one becomes a step, with its expected result, in the script ' +
+          'of the interface class (never a script of its own):\n' +
+          onScreen.map((p) => `- ${p}`).join('\n')
+        : '',
       'The expected result is written BEFORE executing.',
       LANGUAGE,
       RETURN_RULE,
@@ -925,4 +971,5 @@ const scripts = templatable
 return { findings: final, coverage, conventions_observed: conventionsObserved,
          criteria: criteriaVerdicts, criteria_extracted: extracted, criteria_labels: labels,
          closed_findings: closed,
+         ...(experience ? { experience } : {}),
          ...(carried ? {} : { scripts_manual: scripts ? scripts.scripts_manual : [] }) }

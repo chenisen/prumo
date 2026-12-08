@@ -64,6 +64,21 @@ down before it is executed** — that is what separates a check from an observat
 | **B7** | is there behaviour that only shows up at volume? | optional: what to measure | **holds without an anchor** |
 | **B8** | does the delivery reach production through a formal process? | the name of that process in the organisation | **holds without an anchor** |
 
+**B5 is also who reads as the user.** When B5 fires on a change that carries more than
+proof, the triage activates `ux-usability-reviewer`: one reader that stands where the
+person using the interface stands, handed the `interface` slice — the changed files under
+the B5 anchor's `paths` — and nothing else. It is critical and suggestive: every cost the
+person pays comes back with what to do instead. It holds the approval only the way any
+reviewer does, through a finding with a basis — a person blocked or misled on a real
+path, a criterion of the item, a rule the project wrote down; friction and polish are
+suggestions. Its reading of the whole (who uses it, how the delivery serves them, what
+it does well) gets a block on the report's first screen and section 9e, and what only
+the running screen settles is handed to the B5 script, for QA. What the project decided
+about its own interface — audience, shared components, written guidelines, the
+conformance level it adopted — is the profile's optional `interface` section; absent,
+only what is universal is judged. A repository with no B5 anchor gets no such reader,
+and says so: the class is not assessable and the reviewer is listed as skipped.
+
 ## The eight that need no profile
 
 `A3`, `A5`, `A6`, `A8`, `A9`, `B6`, `B7` and `B8` work in any repository with no anchor

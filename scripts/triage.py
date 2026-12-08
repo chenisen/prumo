@@ -20,7 +20,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from i18n import t
 from common import (CLASSES, CHECK_ROLES, UsageError, load_profile, casa_algum,
                    waiver_in_force, is_document, write_json, read_json, cfg,
-                   model_for, models_map)
+                   model_for, models_map, EXPERIENCE_REVIEWER)
 
 # Content patterns that hold in any stack. This is the floor under the eight classes with
 # no anchor: what is looked for is the SHAPE of the change in the diff, never a path that
@@ -396,7 +396,7 @@ def _fired(classes: list[dict], *ids: str) -> bool:
 # since those classes raise the effort, and kept as defence in depth should the cascade
 # ever change). A CLASS-TRIGGERED reviewer carries a single `when`: the fired class
 # decides, at any level, because its ground is already a named risk — and A1/A2/A4/A5
-# force `full` anyway, so only performance-ops ever runs below it.
+# force `full` anyway, so only performance-ops and ux-usability ever run below it.
 #
 # `model` here is the method's choice per level, as a DEMAND TIER — `light`, `standard`
 # or `heavy` — never a vendor's name: the installation's `prumo.yml` `models:` says which
@@ -441,6 +441,15 @@ REVIEWERS = [
          when=lambda shape, classes: _fired(classes, "A5")),
     dict(agent="performance-ops-reviewer", slice="code-and-config", model="standard",
          when=lambda shape, classes: _fired(classes, "A10", "B7")),
+    # The one reviewer that stands where the user stands. It runs when the class that
+    # asks "did a screen, a flow or interface text change?" fired — where the interface
+    # lives is the profile's to say, never this table's — and the change carries
+    # something a person will actually meet: a delivery that only added tests to a
+    # screen changed no screen. Interface text often lives in a config format, so a
+    # config-only change still reads. Its slice is the interface files alone.
+    dict(agent=EXPERIENCE_REVIEWER, slice="interface", model="standard",
+         when=lambda shape, classes: _fired(classes, "B5")
+              and bool(shape["production_files"] or shape["config_files"])),
 ]
 
 

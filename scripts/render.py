@@ -17,7 +17,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from common import (CLASSES, PRUMO_ROOT, BLOCKING_SEVERITIES, SEVERITY_ORDER, dir_reports, load_profile, forge, tracker, report_dir_name, review_file_names,
+from common import (CLASSES, PRUMO_ROOT, BLOCKING_SEVERITIES, SEVERITY_ORDER, EXPERIENCE_REVIEWER, dir_reports, load_profile, forge, tracker, report_dir_name, review_file_names,
                    today, read_json, slug, waiver_in_force)
 from i18n import t
 from judge import basis
@@ -59,7 +59,8 @@ def class_question(class_id: str) -> str:
 REPORT_WORDS = ("h_title", "h_holds", "h_qa_short", "h_questions", "h_annex", "annex_note",
                 "h_rule", "h_routes", "h_ledger1", "h_ledger2", "h_ledger3", "h_section_a",
                 "h_section_b", "h_not_assessable", "h_findings", "h_observations",
-                "h_project_pending", "h_qa_full", "h_capabilities", "h_reviewers", "h_verdict",
+                "h_project_pending", "h_qa_full", "h_experience", "h_capabilities",
+                "h_reviewers", "h_verdict",
                 "l_repository", "l_profile", "l_origin", "l_base", "l_commits", "l_size",
                 "l_effort", "l_generated")
 
@@ -347,14 +348,101 @@ def build_report(package: pathlib.Path) -> str:
                 lines.append(t("report." + key, claim=flat(a), where=where(a), id=i,
                                reason=escape(a.get("verifier_reason") or ""),
                                kind=t("report.consequence_kind_" + read_down[i]) if i in read_down else ""))
+        # The usability reader's suggestions have a block of their own on this screen;
+        # listed here too they would take the eight places from everybody else.
+        theirs = {a["id"] for a in by_reader}
         rest = [a for a in findings if a["id"] not in shown and a["id"] not in held
-                and a.get("status") != "refuted"]
+                and a["id"] not in theirs and a.get("status") != "refuted"]
         rest.sort(key=lambda a: SEVERITY_ORDER.index(a["severity"]))
         room = max(0, QUESTIONS_SHOWN - len(lines))
         lines += [t("report.q_suggestion", claim=flat(a), where=where(a), id=a["id"]) for a in rest[:room]]
         if len(rest) > room:
             lines.append("\n" + t("report.q_more", n=len(rest) - room))
         return "\n".join(lines) or t("report.q_none")
+
+    # --- The usability reading -----------------------------------------------------------
+    # The reviewer returns prose and findings; the LABEL is derived here, from what the
+    # judge held — a reading that called itself "blocked" over a finding the verifier
+    # refuted would say one thing on the first screen and another in the verdict.
+    experience = optional("experience.json", None)
+    by_reader = [a for a in findings
+                 if a.get("reviewer") == EXPERIENCE_REVIEWER
+                 or EXPERIENCE_REVIEWER in (a.get("also_raised_by") or [])]
+    experience_ran = bool(experience) or bool(by_reader) or any(
+        r.get("agent") == EXPERIENCE_REVIEWER for r in plan.get("reviewers") or [])
+    experience_holds = [a for a in by_reader if a["id"] in held]
+    experience_rest = sorted(
+        (a for a in by_reader if a["id"] not in held and a.get("status") != "refuted"),
+        key=lambda a: SEVERITY_ORDER.index(a["severity"]))
+    on_screen = [p for p in (experience or {}).get("on_screen") or [] if p]
+    experience_label = t("report.experience_label_" + (
+        "holds" if experience_holds else "friction" if experience_rest else "clear"))
+
+    EXPERIENCE_SHOWN = 5
+
+    def sec_experience_short():
+        """The first screen says how the delivery reads for the person who will use it —
+        only when somebody read it that way. With no interface in the change there is no
+        heading at all: the first screen stays one screen."""
+        if not experience_ran:
+            return ""
+        flat = lambda s: escape(" ".join(str(s or "").split()))
+        # What the questions section already printed under a heading of its own — a doubt
+        # of the verifier, a label read down — is not printed twice on one screen.
+        asked = {i for key in ("findings_uncertain", "findings_without_basis",
+                               "findings_already_reviewed") for i in summary.get(key) or []}
+        asked |= {x["id"] for x in summary.get("findings_severity_read_down") or []}
+        suggestions = [a for a in experience_rest if a["id"] not in asked]
+        lines = [f"## {t('report.h_experience')}", "",
+                 t("report.experience_short", label=experience_label,
+                   reading=flat((experience or {}).get("reading"))
+                   or t("report.experience_no_reading")), ""]
+        cut = lambda s: s if len(s) <= 220 else s[:219].rstrip() + "…"
+        lines += [t("report.experience_short_item", claim=cut(flat(a["claim"])), where=where(a),
+                    todo=t("report.todo_fix", form=flat(a["form"])) if a.get("form") else "",
+                    id=a["id"]) for a in suggestions[:EXPERIENCE_SHOWN]]
+        if suggestions:
+            lines.append("")
+        lines += [t("report.experience_counts", holds=len(experience_holds),
+                    suggestions=len(experience_rest), screen=len(on_screen)), ""]
+        return "\n".join(lines)
+
+    def sec_experience():
+        """Everything the usability reader said, in one place and uncapped: the first
+        screen shows eight suggestions from every reviewer together, and a reading meant
+        to be suggestive would be cut to a line there."""
+        if not experience_ran:
+            why = next((s["reason"] for s in plan.get("skipped") or []
+                        if s.get("agent") == EXPERIENCE_REVIEWER), "")
+            return t("report.experience_not_read", reason=why or t("report.experience_no_plan"))
+        e = experience or {}
+        flat = lambda s: escape(" ".join(str(s or "").split()))
+        parts = [f"**{experience_label}**", t("report.experience_rule")]
+        if e.get("round") and e["round"] != (round_.get("n") or 1):
+            parts.append(t("report.experience_round", n=e["round"]))
+        if e.get("journey"):
+            parts.append(t("report.experience_journey", journey=flat(e["journey"])))
+        if e.get("reading"):
+            parts.append(t("report.experience_reading", reading=flat(e["reading"])))
+        if e.get("strengths"):
+            parts.append(f"**{t('report.experience_strengths')}**\n\n"
+                         + "\n".join(f"- {flat(s)}" for s in e["strengths"]))
+
+        def line(a):
+            todo = t("report.todo_fix", form=flat(a["form"])) if a.get("form") else ""
+            return t("report.experience_item", claim=flat(a["claim"]), where=where(a),
+                     consequence=flat(a.get("consequence")), todo=todo, id=a["id"],
+                     severity=a["severity"])
+        if experience_holds:
+            parts.append(f"**{t('report.experience_holds')}**\n\n"
+                         + "\n".join(line(a) for a in experience_holds))
+        parts.append(f"**{t('report.experience_suggestions')}**\n\n"
+                     + ("\n".join(line(a) for a in experience_rest)
+                        or t("report.experience_no_findings")))
+        if on_screen:
+            parts.append(f"**{t('report.experience_on_screen')}**\n\n"
+                         + "\n".join(f"- {flat(p)}" for p in on_screen))
+        return "\n\n".join(parts)
 
     def round_line():
         return t("report.round_" + round_.get("mode", "full"), n=round_.get("n") or 1,
@@ -536,6 +624,7 @@ def build_report(package: pathlib.Path) -> str:
         size_line=t("report.size_line", lines=size["lines"], band=size["band"]),
         round_line=round_line(), section_holds=sec_holds(),
         section_qa_short=sec_qa_short(), section_questions=sec_questions(),
+        section_experience_short=sec_experience_short(), section_experience=sec_experience(),
         origin=man["origin"],
         base_ref=man["base"]["ref"], base_sha_short=man["base"]["sha"][:12],
         base_source=man["base"]["source"], sha_initial=man["merge_base"][:12],

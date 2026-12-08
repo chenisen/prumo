@@ -27,7 +27,12 @@ Reread the code at the evidence pointed at, and answer:
    constant, a timeout, one more branch), but that behaviour already has a test that goes
    red without it. `record` — the claim is about what a document says (the delivery's
    record, the item, the digest), not about what the code does. `convention` — naming,
-   style, documentation; nothing functional. You are the second reading of the severity:
+   style, documentation; nothing functional. What an interface puts in front of a person
+   is what the code does: somebody who, on a real path, cannot finish the task, cannot
+   perceive what they need to finish it, loses what they entered, or is told something
+   false about what happened is `behaviour` — say the path. A layout, a wording or a
+   pattern that could be better and still lets the person through is `convention`. You
+   are the second reading of the severity:
    a `required` label standing on a consequence of `proof_extra`, record or convention is
    charged as a nit by the judge, and your reading is shown beside the reviewer's label,
    which stays as written.

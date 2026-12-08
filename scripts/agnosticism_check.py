@@ -32,7 +32,8 @@ METHOD_TARGETS = [
 ]
 AGENTS = ["criteria-extractor", "scope-coherence-reviewer", "correctness-proof-reviewer",
           "domain-rules-reviewer", "contract-compat-reviewer", "security-privacy-reviewer",
-          "architecture-reviewer", "performance-ops-reviewer", "finding-verifier",
+          "architecture-reviewer", "performance-ops-reviewer", "ux-usability-reviewer",
+          "finding-verifier",
           "manual-verification-planner",
           "premise-surveyor", "change-writer", "proof-skeptic", "task-planner"]
 

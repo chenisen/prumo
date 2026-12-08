@@ -26,7 +26,11 @@ from common import BLOCKING_SEVERITIES, dir_reports, read_json
 from i18n import t
 
 FULL, DELTA, RECHECK = "full", "delta", "recheck"
-CARRIED = ("criteria.json", "out-of-scope.json", "resolutions.json", "scripts_manual.json")
+# `experience.json` is the usability reading of the round that read the interface: a
+# later round whose push touched no screen runs no such reader, and the reading it was
+# given once stays in the report, stamped with the round it belongs to.
+CARRIED = ("criteria.json", "out-of-scope.json", "resolutions.json", "scripts_manual.json",
+           "experience.json")
 
 
 def history(repo: str, origin: str) -> list[dict]:

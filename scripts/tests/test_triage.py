@@ -275,7 +275,7 @@ class TestEveryReviewerSliceIsWritten(unittest.TestCase):
         import package
         import triage
 
-        declared = {"complete", *package.SLICES}
+        declared = {"complete", *package.SLICES, *package.PROFILE_SLICES}
         used = {r["slice"] for r in triage.REVIEWERS if "slice" in r}
         used |= {lvl["slice"] for r in triage.REVIEWERS
                  for lvl in (r.get("levels") or {}).values()}

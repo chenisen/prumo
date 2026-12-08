@@ -114,6 +114,37 @@ properties:
       type: {enum: [agent, skill]}
       nome: {type: string}
 
+  interface:
+    type: [object, "null"]
+    description: >
+      What THIS project decided about its own interface, for the reviewer that reads a
+      change as the person who will use it. OPTIONAL: absent, that reviewer judges only
+      what is universal. WHERE the interface lives is not written here — it is the anchor
+      of the class that asks whether a screen, a flow or interface text changed, and that
+      anchor is also what activates the reviewer and cuts its slice.
+    additionalProperties: false
+    properties:
+      audience:
+        type: string
+        minLength: 1
+        description: who uses the interface, for what, and in what conditions — in the project's own words
+      components:
+        type: array
+        items: {type: string, minLength: 1}
+        description: >
+          where the shared components and the design tokens live — what a new screen is
+          expected to reuse before it invents
+      guidelines:
+        type: array
+        items: {type: string, minLength: 1}
+        description: POINTERS to the project's written interface guidelines, read at runtime
+      accessibility:
+        type: [string, "null"]
+        description: >
+          the conformance level the project adopted, as the project names it. A finding
+          may quote this line as the project's rule. Absent or null, only what blocks a
+          person outright is a defect, and the rest of accessibility is a suggestion.
+
   models:
     type: [object, "null"]
     description: rebaixamento opcional de modelo por agente, num repo de baixo risco

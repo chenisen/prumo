@@ -24,6 +24,12 @@ runs, and the expected result is the count, or the rows, that would clear the ch
 the ones that would not. The method holds no credential to any environment: never write a
 step that assumes the harness can run the query.
 
+When the request lists points the usability reading could not settle from the code —
+contrast, overflow with real data, the rendered focus order, how a wait feels — they are
+not scripts of their own: each becomes a numbered step of the interface class's script,
+on the screen and in the state it names, and the expected result says what a person must
+see for the point to be settled.
+
 When the trigger is an acceptance criterion, derive the cases by equivalence partitioning
 and boundary value from the text of the criterion, and deliver the table of cases.
 

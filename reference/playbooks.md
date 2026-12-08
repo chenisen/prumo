@@ -22,7 +22,7 @@ number.
 | **B2** legacy internal system | black box against the system's dev environment | log of the calls and the behaviour on each failure | which systems, and why the suite does not cover them |
 | **B3** external supplier | the supplier's sandbox, with timeout, server error and invalid payload | log of the calls and the behaviour on each failure | which suppliers, and where |
 | **B4** aggregate across two stores | query on the source confronted with the published artefact | predicted number of divergences (zero) and the query used | the two stores and the query |
-| **B5** interface | exploratory session with a mission charter and a fixed time box, on top of the end-to-end test | session notes and open problems | whether there is an interface, and where |
+| **B5** interface | exploratory session with a mission charter and a fixed time box, on top of the end-to-end test; the points the usability reading could not settle from code are steps of this script | session notes and open problems | whether there is an interface, and where |
 | **B6** data migration | run against a copy of the real dev schema, and test the rollback | predicted count before, checked after | the dev schema |
 | **B7** volume | measure in dev with real volume, not with three rows | p95, number of queries and peak memory, before and after | which paths are hot |
 | **B8** formal process | the organisation's process checklist | recorded sign-off | the name of the process |

@@ -428,6 +428,10 @@ def build_criteria(candidates: list[dict], labels: list[dict]) -> tuple[list[dic
     return criteria, out_of_scope
 
 
+# The usability reading: what the reviewer that read the interface as its user returned
+# about the delivery as a whole. Prose for the report and for QA — no gate reads it.
+EXPERIENCE_FILE = "experience.json"
+
 WORKFLOW_FILES = (("findings", "findings.json"), ("scripts_manual", "scripts_manual.json"),
                   ("conventions_observed", "conventions_observed.json"), ("coverage", "coverage.json"),
                   ("closed_findings", "closed_findings.json"))
@@ -486,6 +490,12 @@ def absorb_workflow_result(package: pathlib.Path, result: dict) -> list[dict]:
     for key, name in WORKFLOW_FILES:
         if key in result:
             write_json(package / name, result[key])
+    if isinstance(result.get("experience"), dict):
+        # Stamped with the round that read it: a later round carries the file, and the
+        # report has to say whose reading it is printing.
+        man = read_json(package / "manifest.json") if (package / "manifest.json").exists() else {}
+        write_json(package / EXPERIENCE_FILE,
+                   {**result["experience"], "round": (man.get("round") or {}).get("n") or 1})
     labels = result.get("criteria_labels")
     if labels is not None and (package / CANDIDATES_FILE).exists() \
             and not (package / "criteria.json").exists():
@@ -991,7 +1001,8 @@ def outputs_about_another_review(package: pathlib.Path) -> list[str]:
     to write an id from a note, so its file is read against the item alone."""
     import provenance
     return (provenance.check(package, [package / "findings.json",
-                                       package / "conventions_observed.json"],
+                                       package / "conventions_observed.json",
+                                       package / EXPERIENCE_FILE],
                              handed=provenance.HANDED_TO_REVIEWERS)
             + provenance.check(package, [package / "scripts_manual.json"]))
 

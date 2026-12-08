@@ -107,6 +107,21 @@ The workflow then merges the same cause raised by more than one reviewer into on
 finding, sends only the blocking ones to the sceptic, and returns everything else as
 `unverified` — the reviewer's word, read once.
 
+## Reading as the user
+
+A change that touches the interface — the class that asks whether a screen, a flow or
+interface text changed fired, on more than proof — buys one more reader:
+`ux-usability-reviewer`, over the `interface` slice. It judges the delivery as the person
+who will use it: the journey, every state of what changed (loading, empty, error,
+success, disabled), the words, access by keyboard and by name, and consistency with what
+the product already has. It is held to the same four rules — a block needs a basis, and
+for this reader a defect is a person who cannot finish, cannot perceive, loses what they
+entered or is told something false; everything else is a suggestion, always with what to
+do instead. The report gives it a block on the first screen (a label the spine derives
+from what the judge held, the reading, its first suggestions) and section 9e, uncapped.
+What only the running screen settles goes into the interface script, for QA. When you
+tell the person the first screen, tell this block too.
+
 ## Telling the person
 
 The report opens with one screen: what holds the approval — each with its address, where

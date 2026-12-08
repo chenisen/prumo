@@ -14,6 +14,7 @@
 
 {section_questions}
 
+{section_experience_short}
 ---
 
 # {h_annex}
@@ -78,6 +79,10 @@
 ## 9d. {h_qa_full}
 
 {section_qa}
+
+## 9e. {h_experience}
+
+{section_experience}
 
 ## 10. {h_capabilities}
 

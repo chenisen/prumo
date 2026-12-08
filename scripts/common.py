@@ -188,6 +188,12 @@ BLOCKING_SEVERITIES = ("critical", "required")
 SEVERITY_ORDER = ("critical", "required", "nit", "optional", "fyi")
 
 
+# The reviewer that reads a change as the person who will use the interface. Named once
+# here because three places must agree on it: the triage that activates it, the workflow
+# that asks it for its reading, and the report that gives that reading a section.
+EXPERIENCE_REVIEWER = "ux-usability-reviewer"
+
+
 class UsageError(Exception):
     """Malformed input: the message goes to the person, not into a stack trace."""
 

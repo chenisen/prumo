@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from common import dir_repositories, load_profile, write_json, read_json
+from common import casa_algum, dir_repositories, load_profile, write_json, read_json
 from i18n import t
 
 # Slices: each reviewer reads only its own, so that the whole diff is not paid for in
@@ -33,6 +33,32 @@ SLICES = {
     "tests": lambda a: bool(re.search(
         r"(^|/)(tests?|spec|__tests__|e2e)/|\.(test|spec)\.[tj]sx?$|Test\.php$", a)),
 }
+
+
+# The slices whose membership a path alone does not decide: they are cut with the
+# profile in hand. Named here so that whoever checks "every slice a reviewer is pointed
+# at is written" has one place to read.
+PROFILE_SLICES = ("interface",)
+
+# The class whose anchor says where this repository's interface is.
+INTERFACE_CLASS = "B5"
+
+
+def interface_files(files: list[str], profile: dict) -> list[str]:
+    """The part of a change that is INTERFACE — what the usability reading is handed.
+
+    Where the interface lives is a fact of the repository, and the profile already
+    states it: the paths of the anchor of the class that asks whether a screen, a flow
+    or interface text changed. Prose, lockfiles and proof stay out — a test of a screen
+    is not what a person uses. When the anchor names no path, or no changed file sits
+    under one (the class fired by a content pattern), the slice is the changed code
+    itself: an empty slice would have the reviewer read nothing and report "no
+    findings", which is the failure this harness exists not to have."""
+    code = [a for a in files
+            if not a.endswith((".md", ".lock")) and not SLICES["tests"](a)]
+    anchor = (profile.get("anchors") or {}).get(INTERFACE_CLASS) or {}
+    paths = anchor.get("paths") or []
+    return [a for a in code if casa_algum(a, paths)] or code
 
 
 def git(repo_dir: pathlib.Path, *args: str) -> str:
@@ -92,6 +118,10 @@ def build(package: pathlib.Path) -> dict:
         targets = [a for a in files if belongs(a)]
         body = git(repo_dir, "diff", "--no-color", rev_range, "--", *targets) if targets else ""
         (package / "slices" / f"{name}.patch").write_text(body, encoding="utf-8")
+    profile = load_profile(manifest["repo"])
+    targets = interface_files(files, profile)
+    body = git(repo_dir, "diff", "--no-color", rev_range, "--", *targets) if targets else ""
+    (package / "slices" / "interface.patch").write_text(body, encoding="utf-8")
 
     change = {
         "files": files,
@@ -105,11 +135,11 @@ def build(package: pathlib.Path) -> dict:
         # paying for the patch twice each time. A JSON that carries a file sitting next
         # to it is a file read twice; `diff` is the path.
         "diff": "diff.patch",
-        "slices": {n: str(package / "slices" / f"{n}.patch") for n in ("complete", *SLICES)},
+        "slices": {n: str(package / "slices" / f"{n}.patch") for n in ("complete", *SLICES, *PROFILE_SLICES)},
         "over_ceiling": [],
     }
 
-    ceiling = (load_profile(manifest["repo"]).get("size") or {}).get("file_ceiling", 1000)
+    ceiling = (profile.get("size") or {}).get("file_ceiling", 1000)
     for a in files:
         target = repo_dir / a
         if target.exists():

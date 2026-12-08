@@ -49,8 +49,8 @@ what is judgement.
 | | |
 |---|---|
 | **Python scripts** | Resolve the base, assemble the package, triage the risk, judge; cut the worktree, check what landed once, hand over. No dependency beyond `yaml` and `jsonschema`. Both judges are pure functions: same input, same answer. |
-| **17 agents** | One question each. Ten read-only for the review — seven reviewers of one axis, a criteria extractor, a manual-verification planner, and a **sceptical verifier** that tries to *refute* every finding without having seen the reasoning behind it. Five for the delivery — a surveyor that measures, a **writer with a shell** that edits the code and runs the tests it touches, a sceptic that never saw the writer, a planner that cuts a story into tasks, and a collector that shows a finished delivery. Two for an incident — a **fixer** that goes from the symptom to its root cause and fixes it there, and a reader that never saw the fixer. |
-| **3 knowledge skills** | What the reviewers load to read a diff: five axes, OWASP/ASVS, personal data. Neutral of language, framework and project. |
+| **18 agents** | One question each. Eleven read-only for the review — eight reviewers of one axis, one of them reading the change as the person who will use the interface, a criteria extractor, a manual-verification planner, and a **sceptical verifier** that tries to *refute* every finding without having seen the reasoning behind it. Five for the delivery — a surveyor that measures, a **writer with a shell** that edits the code and runs the tests it touches, a sceptic that never saw the writer, a planner that cuts a story into tasks, and a collector that shows a finished delivery. Two for an incident — a **fixer** that goes from the symptom to its root cause and fixes it there, and a reader that never saw the fixer. |
+| **4 knowledge skills** | What the reviewers load to read a diff: five axes, OWASP/ASVS, personal data, interface usability. Neutral of language, framework and project. |
 | **18 risk classes** | A guardrail has three states — `fired`, `did_not_fire`, `not_assessable`. |
 | **2 message catalogues** | The same keys in each, compared one by one by a test. Everything a person reads, in the configured language. |
 
@@ -100,8 +100,9 @@ prumo/
 │   ├── setup.py                 writes a prumo.yml: asks five things, measures the rest
 │   └── tests/                   the suite: unittest, both discovery modes collect the same
 │
-├── agents/                      THE LEAVES — 15 prompts: 10 read-only for the review; a surveyor,
-│                                a writer with a shell, a sceptic, a planner, an evidence collector
+├── agents/                      THE LEAVES — 18 prompts: 11 read-only for the review; a surveyor,
+│                                a writer with a shell, a sceptic, a planner, an evidence collector;
+│                                a fixer and a reader for an incident
 ├── skills/
 │   ├── task-review/SKILL.md     what Claude Code loads as `/prumo:task-review`
 │   ├── deliver/SKILL.md         the delivery's twelve rules and its sequence
@@ -110,6 +111,7 @@ prumo/
 │   ├── five-axis-review/        correctness, readability, architecture, security, performance
 │   ├── owasp-asvs/              OWASP Top 10:2025 + API Top 10 against ASVS 5.0
 │   ├── personal-data/           what is personal data and which destinations are barred
+│   └── interface-usability/     the journey, the states of a screen, ten heuristics, forms, words, WCAG 2.2 in code
 │
 ├── workflows/
 │   ├── task-review.js           the reviewer fan-out, the verifier, the manual plan
@@ -139,7 +141,7 @@ Four steps, and the second writes itself.
 
 ### 1. Install the plugin (Claude Code)
 
-The seventeen agents, the skills, the two workflows and the hook travel with the
+The eighteen agents, the skills, the two workflows and the hook travel with the
 plugin. You copy nothing into `.claude/agents/`, you edit no `settings.json`, you
 register no hook by hand:
 
@@ -158,7 +160,7 @@ What that registers:
 | What | How it shows up |
 |---|---|
 | the skills | `/prumo:task-review <item url>`, `/prumo:deliver`, and `/prumo:run` / `/prumo:approve` (a person's, closed to the model) |
-| the 17 agents | `prumo:scope-coherence-reviewer`, `prumo:change-writer`, `prumo:finding-verifier`, … |
+| the 18 agents | `prumo:scope-coherence-reviewer`, `prumo:change-writer`, `prumo:finding-verifier`, … |
 | the knowledge skills | loaded by the reviewers, not invoked by hand |
 | the two workflows | `prumo:task-review` and `prumo:deliver`, invoked by their skills |
 | the `PreToolUse` hook | from `hooks/hooks.json` |
