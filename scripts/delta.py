@@ -29,8 +29,10 @@ FULL, DELTA, RECHECK = "full", "delta", "recheck"
 # `experience.json` is the usability reading of the round that read the interface: a
 # later round whose push touched no screen runs no such reader, and the reading it was
 # given once stays in the report, stamped with the round it belongs to.
+# `walkthrough.json` travels with it: the walk a person took, or waived, is not asked
+# again by a push that touched no screen.
 CARRIED = ("criteria.json", "out-of-scope.json", "resolutions.json", "scripts_manual.json",
-           "experience.json")
+           "experience.json", "walkthrough.json")
 
 
 def history(repo: str, origin: str) -> list[dict]:

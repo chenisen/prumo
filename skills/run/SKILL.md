@@ -84,6 +84,12 @@ Merge, push, move the item, approve, repair a finding, run a step `next` did not
 or start without the ask. An `intervention` stop is where the person picks up: the fix
 is a delivery of its own, asked for in the person's words.
 
+**Nor walk the screen.** When the delivery changed a screen, the verdict waits for a
+person to walk it, and the stop prints the door: `review.py walkthrough --package <review
+package> --done`, or `--skip --reason`. Tell the person the steps from the report's first
+screen and wait; run that command only on their word. Held by the walk alone, the
+worktree stays — the next `next` after it is the evidence, shown from that tree.
+
 ## Report
 
 The last `next` line is the report: the stop, and the path of `orchestration.md`. The

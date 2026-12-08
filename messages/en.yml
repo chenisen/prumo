@@ -309,6 +309,7 @@ item_meaning:
   delivery_untested: what the delivery wrote has no test over it
   conflict: the proposal does not merge with the base
   mandatory_reading: the mandatory reading — item and proposal description — came back empty
+  screen_walkthrough: walking, on the running screen, through what the delivery changed
 metrics:
   no_history: no history yet at {path} — the first run creates it
   precision_basis: '{judged} of {total} runs closed by a person'
@@ -413,6 +414,13 @@ report:
   experience_on_screen: 'Only the running screen settles — it goes to QA, in the script of the interface'
   experience_item: '- **{claim}** — {where}. {consequence} {todo} _({id}, `{severity}`)_'
   experience_no_findings: 'None.'
+  walk_title: 'The walk of the screen'
+  walk_pending: 'Before approving, walk the screen — {n} step(s)'
+  walk_walked: 'Screen walked by {who} on {date}{text}.'
+  walk_skipped: 'The walk of the screen was waived for this delivery by {who} on {date}{text}.'
+  walk_not_asked: 'The walk of the screen was not asked of this delivery: the review was prepared without it. The {n} step(s) are in section 9e, for whoever wants them.'
+  walk_step: '{n}. **{screen}** — {do} Look at: {look_at} You should see: {expect}'
+  walk_closes: 'It closes when you say you walked it — or that this delivery does not need it, with the reason.'
   h_verdict: 'Verdict'
   l_repository: 'Repository'
   l_profile: 'Profile'
@@ -587,6 +595,19 @@ resolver:
   summary: repo {repo} · origin {origin} · base {base} ({source})
 review:
   help_full: 'review the whole delivery again, whatever round this is'
+  help_no_walkthrough: 'this delivery does not ask a person to walk the screen: the walk is written all the same, and holds no approval'
+  help_walkthrough: 'records what a PERSON did with the walk of the screen, and judges again'
+  help_walkthrough_done: 'the person walked the screen along the steps'
+  help_walkthrough_skip: 'the person waives the walk for this delivery (needs --reason)'
+  help_walkthrough_note: 'what the person saw, in their words'
+  help_walkthrough_reason: 'why this delivery does not need the walk'
+  walkthrough_again: 'the push changed the screen: the walk recorded on the round before does not speak for it — the new one is asked again'
+  walkthrough_no_verdict: 'there is no verdict in {package}: the walk is recorded after `conclude`'
+  walkthrough_nothing: 'this review has no walk of the screen: no screen changed, or the usability reader wrote no steps — there is nothing to record'
+  walkthrough_skip_needs_reason: 'waiving the walk needs its reason: --skip --reason "…"'
+  walkthrough_walked: 'walk recorded by {who}; the review was judged again'
+  walkthrough_skipped: 'walk waived for this delivery by {who}; the review was judged again'
+  walkthrough_way: 'what is left is yours: walk the screen along the steps in the report. Then `review.py walkthrough --package {package} --done --note "<what you saw>"` — or `--skip --reason "<why>"` when this delivery does not need it. Only on the person''s word.'
   round_line: 'Round {n}: {mode} {detail}'
   round_full: 'the whole delivery.'
   round_delta: 'only what the push changed since'
@@ -680,6 +701,7 @@ run:
   ask_missing: 'no ask on disk — the whole route runs only on the person''s own words, written to a file'
   bound: '{kind} package bound: {path}'
   fix_door: 'the author_fix routes are a new delivery, on your words: {text}'
+  walk_door: 'the walk of the screen is a person''s — once they say they walked it: {text}'
   plan_stop: 'the plan at {path} waits for a person — read it, then: {command}'
   incident_delivered: 'the incident is fixed and read once — {report}. The push of `{branch}` is the person''s. After it: deliver.py evidence --package {package}, then deliver.py release --package {package}'
   next: 'next: {text}'
@@ -688,6 +710,7 @@ run:
   then: 'then: run.py next --package {path}'
 route_label:
   review_incomplete: Review incomplete
+  screen_walkthrough: Walk the screen
   author_fix: Author fix
   baseline: Baseline
   confirm_finding: Confirm finding
@@ -817,6 +840,7 @@ verdict:
   approved: APPROVED
   closes:
     review_incomplete: the slice is read again and the review re-judged
+    screen_walkthrough: 'the person says they walked it (`review.py walkthrough --done`) or waives it for this delivery with a reason (`--skip --reason`); the review is judged again, not run again'
     author_fix: a new push triggers the delta review
     confirm_finding: the person confirms it and it becomes a fix, or waives it with a reason
     human_decision: the decision recorded on the item triggers the re-judgement
@@ -835,6 +859,7 @@ verdict:
   detail_profile: 'status `{status}`: the classes with no anchor were not assessed, and an APPROVED
     here would build false confidence'
   detail_suite: 'suite: {value}'
+  detail_screen_walkthrough: 'the delivery changed a screen and nobody has walked it yet: {n} step(s), written by the usability reader'
   gates:
     business_rules: it does not break a business rule
     item_covered: it covers what the item asked for, with the necessary evidence
@@ -846,6 +871,7 @@ verdict:
   qa_pending: '— for QA, after the approval (declared, they do not hold the {proposal}):'
   routes:
     review_incomplete: whoever is conducting the review
+    screen_walkthrough: whoever will approve — a person, on the running screen
     author_fix: author of the {proposal}
     confirm_finding: human reviewer
     human_decision: tech lead, PO or architect, depending on the class

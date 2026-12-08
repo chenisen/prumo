@@ -34,7 +34,8 @@ import yaml
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from common import (review_file_names, MissingConfiguration, dir_repositories, InvalidConfiguration, dir_packages, dir_reports, forge, tracker, UsageError, profile_path, load_profile, write_json,
                    today, read_json, slug, cfg, capabilities_after_preflight, hint_config,
-                   report_dir_name, write_workflow_script)
+                   report_dir_name, write_workflow_script, owner, screen_walk,
+                   EXPERIENCE_FILE, WALKTHROUGH_FILE, WALKED, WALK_SKIPPED)
 from i18n import t
 import basis
 import delta
@@ -428,10 +429,6 @@ def build_criteria(candidates: list[dict], labels: list[dict]) -> tuple[list[dic
     return criteria, out_of_scope
 
 
-# The usability reading: what the reviewer that read the interface as its user returned
-# about the delivery as a whole. Prose for the report and for QA — no gate reads it.
-EXPERIENCE_FILE = "experience.json"
-
 WORKFLOW_FILES = (("findings", "findings.json"), ("scripts_manual", "scripts_manual.json"),
                   ("conventions_observed", "conventions_observed.json"), ("coverage", "coverage.json"),
                   ("closed_findings", "closed_findings.json"))
@@ -494,8 +491,24 @@ def absorb_workflow_result(package: pathlib.Path, result: dict) -> list[dict]:
         # Stamped with the round that read it: a later round carries the file, and the
         # report has to say whose reading it is printing.
         man = read_json(package / "manifest.json") if (package / "manifest.json").exists() else {}
-        write_json(package / EXPERIENCE_FILE,
-                   {**result["experience"], "round": (man.get("round") or {}).get("n") or 1})
+        round_ = man.get("round") or {}
+        before = screen_walk(package)
+        reading = {**result["experience"], "round": round_.get("n") or 1}
+        if round_.get("mode") == delta.DELTA and before["steps"] and not before["record"]:
+            # A later round's reader saw only what the push changed, and wrote the walk of
+            # that. The walk of the round before was never taken: its steps are still
+            # owed, ahead of the new ones, or a push would be a way out of the screen.
+            fresh = [s for s in reading.get("walkthrough") or [] if s not in before["steps"]]
+            reading["walkthrough"] = before["steps"] + fresh
+        write_json(package / EXPERIENCE_FILE, reading)
+        # A walk a person took on an earlier round was of the screen as it stood then.
+        # This round's reader wrote a new one, so the push changed the screen: the old
+        # record no longer speaks for it. A waiver is of the delivery, and stays.
+        earlier = before["record"]
+        if earlier and earlier.get("state") == WALKED and reading.get("walkthrough") \
+                and earlier.get("head_sha") != man.get("head_sha"):
+            (package / WALKTHROUGH_FILE).unlink()
+            print(t("review.walkthrough_again"))
     labels = result.get("criteria_labels")
     if labels is not None and (package / CANDIDATES_FILE).exists() \
             and not (package / "criteria.json").exists():
@@ -712,6 +725,11 @@ def prepare(args) -> int:
     if round_.pop("same_head", False):
         raise UsageError(t("review.round_same_head", head=man["head_sha"][:12]))
     man["round"] = round_
+    if getattr(args, "no_walkthrough", False):
+        # The walk of the screen is asked of every delivery that changed one; whoever
+        # conducts this review said this one does not need it. Written here so the judge
+        # and the report read the same answer.
+        man["walkthrough"] = False
     write_json(package / "manifest.json", man)
     print(t("review.round_line", n=round_["n"], mode=t("review.round_" + round_["mode"]),
             detail=round_.get("reason") or (round_.get("since") or "")[:12]))
@@ -1111,12 +1129,7 @@ def conclude(args) -> int:
     # A directory name, not a message: it stays the same in every language, or the same
     # review filed twice lands in two folders depending on who ran it.
     item = man["item"]["id"] or "no-item"
-    destination = dir_reports() / man["repo"] / report_dir_name(man["item"]["id"], man["origin"])
-    destination.mkdir(parents=True, exist_ok=True)
-    report_name, comment_name = review_file_names(package.name)
-    target = destination / report_name
-    shutil.copy2(package / "report.md", target)
-    shutil.copy2(package / "item-comment.html", destination / comment_name)
+    target = file_report(package)
 
     # This run's cost, read from the transcripts. It feeds F11 and runs before it because
     # it is what carries `tokens` and `minutes` — the fields `metrics.py` already knew how
@@ -1209,12 +1222,76 @@ def conclude(args) -> int:
         print("     " + t("review.act_no_approve"))
         if any(r.get("type") == "author_fix" for r in ver["routes"]):
             print("\n" + t("review.way_back_fix", package=package))
+        if any(r.get("type") == "screen_walkthrough" for r in ver["routes"]):
+            print("\n" + t("review.walkthrough_way", package=package))
     print(t("review.freshness_note", head=man["head_sha"][:12], repo=man["repo"],
             origin=man["origin"]))
     print(t("review.never", **vocab))
     remove_head_tree(package)
     unmark()
     return 0
+
+
+def file_report(package: pathlib.Path) -> pathlib.Path:
+    """The report and the item comment, copied from the package to where reports are
+    kept. One per package and day: a package judged again replaces its own."""
+    man = read_json(package / "manifest.json")
+    destination = dir_reports() / man["repo"] / report_dir_name(man["item"]["id"], man["origin"])
+    destination.mkdir(parents=True, exist_ok=True)
+    report_name, comment_name = review_file_names(package.name)
+    shutil.copy2(package / "report.md", destination / report_name)
+    shutil.copy2(package / "item-comment.html", destination / comment_name)
+    return destination / report_name
+
+
+def walkthrough(args) -> int:
+    """Records what a PERSON did with the walk of the screen, and judges again.
+
+    `--done` after they navigated the running interface along the steps the usability
+    reader wrote; `--skip --reason` when they decide this delivery does not need it.
+    Either closes the route that holds the approval. The record carries who, when and
+    the head that was on the screen — the walk speaks for that head, the way a verdict
+    does. It is a person's act: whoever conducts the review runs this on the person's
+    word, never on its own."""
+    package = pathlib.Path(args.package)
+    if not (package / "verdict.json").exists():
+        raise UsageError(t("review.walkthrough_no_verdict", package=package))
+    walk = screen_walk(package)
+    if not walk["steps"]:
+        print(t("review.walkthrough_nothing"))
+        return 1
+    if args.skip and not (args.reason or "").strip():
+        raise UsageError(t("review.walkthrough_skip_needs_reason"))
+    man = read_json(package / "manifest.json")
+    record = {"state": WALK_SKIPPED if args.skip else WALKED, "by": owner(), "date": today(),
+              "head_sha": man.get("head_sha"), "steps": len(walk["steps"])}
+    text = (args.reason if args.skip else args.note) or ""
+    if text.strip():
+        record["reason" if args.skip else "note"] = text.strip()
+    write_json(package / WALKTHROUGH_FILE, record)
+    _py("judge.py", "--package", str(package))
+    _py("render.py", "--package", str(package))
+    target = file_report(package)
+    print(t("review.walkthrough_" + record["state"], who=record["by"]))
+    print(t("review.report_at", path=target))
+    return 0
+
+
+def standing_verdict(line: dict) -> str | None:
+    """The verdict of the review a `runs.jsonl` line records, AS IT STANDS NOW. The line
+    is written once, at `conclude`; a person's act after it — a decision on a finding,
+    the walk of the screen — is applied by judging the package again, and until
+    2026-12-08 that never reached here: the package said APPROVED and this answer went
+    on saying OPEN. The package is read when it is still on disk and is about the same
+    head; otherwise the line stands."""
+    package = pathlib.Path(line.get("package") or "")
+    try:
+        if line.get("package") and (package / "verdict.json").exists() \
+                and read_json(package / "manifest.json").get("head_sha") == line.get("head_sha"):
+            return read_json(package / "verdict.json").get("verdict")
+    except (OSError, ValueError):
+        pass
+    return line.get("verdict")
 
 
 def freshness(args) -> int:
@@ -1260,9 +1337,9 @@ def freshness(args) -> int:
         print(t("review.freshness_stale", n=n, reviewed=newest["head_sha"][:12],
                 head=head[:12], date=newest["date"]))
         return 1
-    if newest.get("verdict") != "APPROVED":
-        print(t("review.freshness_open", verdict=newest.get("verdict"),
-                date=newest["date"]))
+    verdict = standing_verdict(newest)
+    if verdict != "APPROVED":
+        print(t("review.freshness_open", verdict=verdict, date=newest["date"]))
         return 1
     print(t("review.freshness_ok", head=head[:12], date=newest["date"]))
     return 0
@@ -1289,6 +1366,7 @@ def main() -> int:
     a.add_argument("--delivery", help=t("review.help_delivery"))
     a.add_argument("--base", help=t("review.help_base"))
     a.add_argument("--full", action="store_true", help=t("review.help_full"))
+    a.add_argument("--no-walkthrough", action="store_true", help=t("review.help_no_walkthrough"))
 
     b = sub.add_parser("conclude")
     b.add_argument("--package", required=True)
@@ -1306,6 +1384,14 @@ def main() -> int:
     c.add_argument("--repo", required=True)
     c.add_argument("--origin", required=True)
 
+    w = sub.add_parser("walkthrough", help=t("review.help_walkthrough"))
+    w.add_argument("--package", required=True)
+    done = w.add_mutually_exclusive_group(required=True)
+    done.add_argument("--done", action="store_true", help=t("review.help_walkthrough_done"))
+    done.add_argument("--skip", action="store_true", help=t("review.help_walkthrough_skip"))
+    w.add_argument("--note", help=t("review.help_walkthrough_note"))
+    w.add_argument("--reason", help=t("review.help_walkthrough_reason"))
+
     args = p.parse_args()
     hint_config(getattr(args, "package", None), getattr(args, "item_file", None),
                 getattr(args, "delivery", None), getattr(args, "workflow_result", None))
@@ -1322,6 +1408,8 @@ def main() -> int:
     try:
         if args.command == "freshness":
             return freshness(args)
+        if args.command == "walkthrough":
+            return walkthrough(args)
         return prepare(args) if args.command == "prepare" else conclude(args)
     except (MissingConfiguration, InvalidConfiguration) as e:
         # An incomplete installation is not a review stop: it is an impediment to use.

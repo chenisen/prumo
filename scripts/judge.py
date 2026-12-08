@@ -19,8 +19,8 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from common import (BLOCKING_SEVERITIES, forge, read_json, tracker, waiver_in_force,
-                    write_json)
+from common import (BLOCKING_SEVERITIES, WALKTHROUGH_ITEM, forge, read_json, screen_walk,
+                    tracker, waiver_in_force, write_json)
 from i18n import t
 
 APPROVED = "APPROVED"
@@ -105,6 +105,7 @@ ROUTE_GATE = {
     "missing_profile":    5,
     "missing_capability": 5,
     "review_incomplete":  5,
+    "screen_walkthrough": 5,
 }
 
 # --- WHOSE DEBT IT IS ----------------------------------------------------------------
@@ -214,7 +215,8 @@ def judge_delivery(profile: dict, classes: list[dict], findings: list[dict],
                    criteria: list[dict], evidence: dict, scope: dict,
                    resolutions: list[dict], today: str | None = None,
                    package_files: set[str] | None = None,
-                   qa_scripts: int | None = None) -> dict:
+                   qa_scripts: int | None = None,
+                   walkthrough: dict | None = None) -> dict:
     """Verdict and routes. Deterministic: it reads no package, and depends on no clock
     beyond the `today` it is handed, which only serves to measure whether a waiver has
     expired. The catalogue and the installation's vocabulary are read for the WORDS of a
@@ -412,6 +414,19 @@ def judge_delivery(profile: dict, classes: list[dict], findings: list[dict],
               {"detail": t("verdict.detail_qa_without_script",
                            items=", ".join(sorted(set(qa_pending))), **_words())}, gate=4)
 
+    # A delivery that changed a screen is approved by somebody who has seen that screen.
+    # The usability reader writes the walk; a person takes it, on the running interface,
+    # and says so — or waives it for this delivery, with a reason. Until one of the two
+    # is on record the approval waits: an APPROVED signed by whoever never opened what
+    # changed carries a name and no knowledge. Decided on 2026-12-08. It is charged at
+    # gate 5 because it is the part of the measuring only a person on the screen does.
+    # `None` is a caller that does not know (an old package): it charges nothing.
+    walk = walkthrough or {}
+    if walk.get("steps") and walk.get("asked") and not walk.get("record"):
+        route("screen_walkthrough", [WALKTHROUGH_ITEM],
+              {"detail": t("verdict.detail_screen_walkthrough", n=len(walk["steps"]),
+                           **_words())}, gate=5)
+
     gates = [{"number": n, "name": GATES[n],
               "condition": t(f"verdict.gates.{GATES[n]}", **_words()),
               "passed": not by_gate[n], "items": sorted(set(by_gate[n]))}
@@ -504,6 +519,7 @@ def main() -> int:
         resolutions=optional("resolutions.json", []),
         package_files={p.name for p in package.rglob("*") if p.is_file()},
         qa_scripts=len(optional("scripts_manual.json", [])),
+        walkthrough=screen_walk(package),
     )
     write_json(output / "verdict.json", verdict)
     print(verdict["verdict"])

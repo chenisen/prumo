@@ -49,6 +49,23 @@ that. Where the profile is silent, judge only what is universal.
   its own sake, no hedging.
 - `strengths`: what the delivery does well for the person, each a short phrase — so that
   a later change does not undo it. Empty when there is nothing worth protecting.
+- `walkthrough`: **the walk of the screen** — the steps the person who will approve this
+  delivery takes on the running interface to see, with their own eyes, what it changed.
+  It is not a test script and it is not for QA: it is how somebody who did not write the
+  change gets its context before putting their name on it. Three to eight steps, in the
+  order a user would meet them, covering every screen and state the change touched —
+  the main path first, then what the change does when things go wrong (the empty list,
+  the limit reached, the error). Each step:
+  - `screen`: where to go, as a person finds it — the menu, the tab, the button that
+    opens it, and what must be true to get there (a kind of customer, a kind of order);
+  - `do`: the one action to take there;
+  - `look_at`: what this delivery changed at that point — the thing to notice;
+  - `expect`: what must appear if the delivery does what the item asked, concrete enough
+    to tell right from wrong at a glance.
+  Write it so it can be followed with no code open: no file names, no identifiers a
+  person does not see on the screen. Where the code does not tell you how to reach a
+  screen, say what you know and that the rest is to be found. Empty only when the change
+  puts nothing a person can open on a screen — say why in `not_applicable`.
 - `on_screen`: what only the running interface can settle — contrast that comes from
   tokens, alignment and overflow with real data, how a wait feels, the rendered focus
   order — each one line a person can go and look at, naming the screen and the state.

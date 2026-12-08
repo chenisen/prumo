@@ -260,13 +260,24 @@ def _review_step(run: dict, r: str, repo: str, stop, invoke) -> dict:
                 return invoke(_stage(d, "evidence") + f" → {t('run.save_result', path=collected)}")
             return invoke(f"deliver.py evidence --package {d}"
                           + (f" --collected {collected}" if _exists(d, "evidence-result.json") else ""))
+        # The walk of the screen is a person's: the run stops for it and says the door.
+        holding = [x.get("type") for x in v.get("routes") or []
+                   if x.get("origin", "delivery") == "delivery"]
+        walk_door = t("run.walk_door", text=f"review.py walkthrough --package {r} --done")
+        if holding and set(holding) == {"screen_walkthrough"}:
+            # Nothing but the walk holds it, so the next thing that happens here is an
+            # APPROVED and the evidence — which is shown from the tree the delivery was
+            # written in. That tree stays until the person has walked.
+            return stop("intervention", f"{verdict} · {walk_door}")
         if _worktree_standing(d):
             return invoke(f"deliver.py release --package {d}")
         if verdict == "APPROVED":
             return stop("approved", str(verdict))
         fact = str(verdict)
-        if any(x.get("type") == "author_fix" for x in v.get("routes") or []):
+        if "author_fix" in holding:
             fact += f" · {t('run.fix_door', text=f'deliver.py prepare --repo {repo} --fix {r}')}"
+        if "screen_walkthrough" in holding:
+            fact += f" · {walk_door}"
         return stop("intervention", fact)
     if _exists(r, "workflow-result.json"):
         return invoke(f"review.py conclude --package {r} --workflow-result {r}/workflow-result.json")

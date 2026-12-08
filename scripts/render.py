@@ -17,7 +17,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from common import (CLASSES, PRUMO_ROOT, BLOCKING_SEVERITIES, SEVERITY_ORDER, EXPERIENCE_REVIEWER, dir_reports, load_profile, forge, tracker, report_dir_name, review_file_names,
+from common import (CLASSES, PRUMO_ROOT, BLOCKING_SEVERITIES, SEVERITY_ORDER, EXPERIENCE_REVIEWER, WALKTHROUGH_ITEM, screen_walk, dir_reports, load_profile, forge, tracker, report_dir_name, review_file_names,
                    today, read_json, slug, waiver_in_force)
 from i18n import t
 from judge import basis
@@ -41,6 +41,7 @@ ROUTE_READABLE = {
     "missing_profile": "route_label.missing_profile",
     "missing_capability": "route_label.missing_capability",
     "review_incomplete": "route_label.review_incomplete",
+    "screen_walkthrough": "route_label.screen_walkthrough",
 }
 
 
@@ -72,6 +73,7 @@ MECHANICAL = {
     "delivery_untested": "item_meaning.delivery_untested",
     "conflict": "item_meaning.conflict",
     "mandatory_reading": "item_meaning.mandatory_reading",
+    WALKTHROUGH_ITEM: "item_meaning.screen_walkthrough",
 }
 
 # A criterion's text and a finding's claim are written to be read on their own line, not
@@ -380,6 +382,37 @@ def build_report(package: pathlib.Path) -> str:
 
     EXPERIENCE_SHOWN = 5
 
+    # --- The walk of the screen ----------------------------------------------------------
+    # The steps a person takes on the running interface to see what the delivery changed.
+    # Its state is read where the judge reads it, so the two cannot disagree.
+    walk = screen_walk(package)
+    walk_state = ("none" if not walk["steps"]
+                  else (walk["record"]["state"] if walk["record"]
+                        else "pending" if walk["asked"] else "not_asked"))
+
+    def walk_steps() -> list[str]:
+        flat = lambda s: escape(" ".join(str(s or "").split()))
+        return [t("report.walk_step", n=n, screen=flat(s.get("screen")), do=flat(s.get("do")),
+                  look_at=flat(s.get("look_at")), expect=flat(s.get("expect")))
+                for n, s in enumerate(walk["steps"], 1)]
+
+    def walk_status() -> str:
+        """One sentence saying where the walk stands, signed when a person settled it."""
+        record = walk["record"] or {}
+        text = escape(" ".join(str(record.get("note") or record.get("reason") or "").split()))
+        return t("report.walk_" + walk_state, n=len(walk["steps"]),
+                 who=escape(record.get("by") or "?"), date=record.get("date") or "?",
+                 text=f" — {text}" if text else "")
+
+    def walk_short() -> list[str]:
+        """On the first screen the steps are printed only while the walk is owed: that is
+        when a person needs them in front of them. Settled, it is one line."""
+        if walk_state == "none":
+            return []
+        if walk_state != "pending":
+            return [walk_status(), ""]
+        return [f"**{walk_status()}**", "", *walk_steps(), "", t("report.walk_closes"), ""]
+
     def sec_experience_short():
         """The first screen says how the delivery reads for the person who will use it —
         only when somebody read it that way. With no interface in the change there is no
@@ -397,6 +430,7 @@ def build_report(package: pathlib.Path) -> str:
                  t("report.experience_short", label=experience_label,
                    reading=flat((experience or {}).get("reading"))
                    or t("report.experience_no_reading")), ""]
+        lines += walk_short()
         cut = lambda s: s if len(s) <= 220 else s[:219].rstrip() + "…"
         lines += [t("report.experience_short_item", claim=cut(flat(a["claim"])), where=where(a),
                     todo=t("report.todo_fix", form=flat(a["form"])) if a.get("form") else "",
@@ -442,6 +476,9 @@ def build_report(package: pathlib.Path) -> str:
         if on_screen:
             parts.append(f"**{t('report.experience_on_screen')}**\n\n"
                          + "\n".join(f"- {flat(p)}" for p in on_screen))
+        if walk_state != "none":
+            parts.append(f"**{t('report.walk_title')}**\n\n{walk_status()}\n\n"
+                         + "\n".join(walk_steps()))
         return "\n\n".join(parts)
 
     def round_line():

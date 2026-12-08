@@ -36,7 +36,9 @@
               "confirm_finding",
               "linha_de_base",
               "missing_profile",
-              "missing_capability"
+              "missing_capability",
+              "review_incomplete",
+              "screen_walkthrough"
             ]
           },
           "items": {

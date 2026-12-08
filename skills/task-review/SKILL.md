@@ -77,7 +77,10 @@ What closes a gate, and nothing else does:
 - a suite red by fault of the delivery, a suite that does not run at all, delivered
   behaviour with no test over it, a real conflict with the base;
 - something for QA with no script written for it, an empty mandatory reading, a reviewer
-  the triage activated that never answered.
+  the triage activated that never answered;
+- **the walk of the screen nobody took**, when the delivery changed a screen — see
+  "The walk of the screen" below. It is a person's, and it is the one thing here that
+  closes without a push.
 
 What is declared and holds nothing: a class the triage fired with no finding on it, a
 doubt the sceptic could not settle, a blocking label with no stated basis, a finding on
@@ -121,6 +124,39 @@ do instead. The report gives it a block on the first screen (a label the spine d
 from what the judge held, the reading, its first suggestions) and section 9e, uncapped.
 What only the running screen settles goes into the interface script, for QA. When you
 tell the person the first screen, tell this block too.
+
+## The walk of the screen
+
+A delivery that changed a screen is approved by somebody who has seen that screen. The
+usability reader writes `walkthrough` — three to eight steps, each with where to go, what
+to do, what the delivery changed there and what must appear — and **until a person says
+they walked it, the verdict is INTERVENTION REQUIRED** with one route of its own, at gate
+5. This is on by default, for every review whose usability reader wrote steps.
+
+How you conduct it, after `conclude`:
+
+1. Tell the person the steps, as the report's first screen prints them, and where the
+   delivery runs: the profile's anchor for the interface class says how a person opens
+   this project's screens (`verification`). Raising that environment is the project's
+   own procedure — the method holds no credential and starts nothing.
+2. **Wait for the person.** They navigate; you do not. Never record a walk on your own
+   reading of the code, on a screenshot you took, or on a "looks fine" you inferred.
+3. On their word that they walked it:
+   `review.py walkthrough --package P --done --note "<what they saw, in their words>"`.
+   On their word that this delivery does not need it:
+   `review.py walkthrough --package P --skip --reason "<their reason>"`.
+   Either judges and renders the package again and files the report again — the review
+   is not run again, and `freshness` reads the verdict as it now stands.
+4. What they saw that is wrong is not a walk recorded: it is a finding of theirs. Ask
+   whether it holds the delivery, and take it from there as their decision.
+
+A person who knows beforehand that a delivery does not need it — a label, a copy fix —
+says so at the start: `review.py prepare … --no-walkthrough`. The steps are written all
+the same and stay in section 9e; they hold nothing.
+
+The record is signed, dated and tied to the head that was on the screen. A later push
+that changes the screen again brings a new walk and asks for it again; a push that
+touches no screen carries the one already taken. A waiver is of the delivery and stays.
 
 ## Telling the person
 

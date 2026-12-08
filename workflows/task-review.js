@@ -245,7 +245,7 @@ const EXPERIENCE_SCHEMA = {
     ...FINDINGS_SCHEMA.properties,
     experience: {
       type: 'object',
-      required: ['journey', 'reading', 'strengths', 'on_screen'],
+      required: ['journey', 'reading', 'strengths', 'walkthrough', 'on_screen'],
       additionalProperties: false,
       properties: {
         // Who uses what changed, and to get what done.
@@ -254,6 +254,19 @@ const EXPERIENCE_SCHEMA = {
         // person without an answer.
         reading: { type: 'string' },
         strengths: { type: 'array', items: { type: 'string' } },
+        // The walk of the screen: what whoever approves this delivery does on the
+        // running interface to see what it changed. The spine holds the approval until
+        // a person says they took it, or waives it for this delivery.
+        walkthrough: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['screen', 'do', 'look_at', 'expect'],
+            additionalProperties: false,
+            properties: { screen: { type: 'string' }, do: { type: 'string' },
+                          look_at: { type: 'string' }, expect: { type: 'string' } },
+          },
+        },
         // What only the running interface can settle. It goes to the manual plan.
         on_screen: { type: 'array', items: { type: 'string' } },
       },
@@ -647,7 +660,10 @@ const experience = (() => {
   return e ? { ...e, reviewer: EXPERIENCE_REVIEWER } : null
 })()
 const onScreen = (experience?.on_screen ?? []).filter(Boolean)
-if (experience) log(`usability reading returned; ${onScreen.length} point(s) only the running screen settles`)
+if (experience) {
+  log(`usability reading returned; ${(experience.walkthrough ?? []).length} step(s) for a person to walk on ` +
+      `the screen, ${onScreen.length} point(s) only the running screen settles`)
+}
 // One reading per criterion: `not_met` from anyone wins, then `met` with a record,
 // else what the extractor said. A `met` with no record is a claim and is dropped.
 const criteriaVerdicts = (() => {

@@ -79,6 +79,15 @@ conformance level it adopted — is the profile's optional `interface` section; 
 only what is universal is judged. A repository with no B5 anchor gets no such reader,
 and says so: the class is not assessable and the reviewer is listed as skipped.
 
+**And B5 is what makes a person walk the screen.** That reader also writes the
+`walkthrough`: the steps whoever approves the delivery takes on the running interface to
+see what it changed. Unlike everything else a §B class produces, this is not QA's and it
+is not after the approval: the verdict waits, at gate 5, until a person records that they
+walked it (`review.py walkthrough --done`) or waives it for that delivery with a reason
+(`--skip --reason`, or `prepare --no-walkthrough` from the start). The QA script proves
+the delivery in homologation; the walk gives the approver the context of what they are
+approving.
+
 ## The eight that need no profile
 
 `A3`, `A5`, `A6`, `A8`, `A9`, `B6`, `B7` and `B8` work in any repository with no anchor

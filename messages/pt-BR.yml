@@ -310,6 +310,7 @@ item_meaning:
   delivery_untested: o que a entrega escreveu não tem teste sobre ele
   conflict: a proposta não mescla com a base
   mandatory_reading: a leitura obrigatória — item e descrição da proposta — veio vazia
+  screen_walkthrough: navegar, na tela rodando, pelo que a entrega mudou
 metrics:
   no_history: sem histórico ainda em {path} — a primeira execução o cria
   precision_basis: '{judged} de {total} execuções fechadas por pessoa'
@@ -413,6 +414,13 @@ report:
   experience_on_screen: 'Só a tela rodando decide — vai para o QA, no roteiro da interface'
   experience_item: '- **{claim}** — {where}. {consequence} {todo} _({id}, `{severity}`)_'
   experience_no_findings: 'Nenhuma.'
+  walk_title: 'Roteiro para navegar na tela'
+  walk_pending: 'Antes de aprovar, navegue na tela — {n} passo(s)'
+  walk_walked: 'Tela navegada por {who} em {date}{text}.'
+  walk_skipped: 'A navegação na tela foi dispensada nesta entrega por {who} em {date}{text}.'
+  walk_not_asked: 'A navegação na tela não foi pedida nesta entrega: a revisão foi preparada sem ela. Os {n} passo(s) estão na seção 9e, para quem quiser.'
+  walk_step: '{n}. **{screen}** — {do} Repare: {look_at} Deve aparecer: {expect}'
+  walk_closes: 'Fecha quando você disser que navegou — ou que esta entrega não precisa, com o motivo.'
   h_verdict: 'Veredito'
   l_repository: 'Repositório'
   l_profile: 'Perfil'
@@ -586,6 +594,19 @@ resolver:
   summary: repo {repo} · origem {origin} · base {base} ({source})
 review:
   help_full: 'revisar a entrega inteira de novo, seja qual for a rodada'
+  help_no_walkthrough: 'esta entrega não pede que uma pessoa navegue na tela: o roteiro é escrito mesmo assim, e não segura a aprovação'
+  help_walkthrough: 'registra o que uma PESSOA fez com o roteiro de navegação da tela, e julga de novo'
+  help_walkthrough_done: 'a pessoa navegou na tela pelos passos do roteiro'
+  help_walkthrough_skip: 'a pessoa dispensa a navegação nesta entrega (exige --reason)'
+  help_walkthrough_note: 'o que a pessoa viu, nas palavras dela'
+  help_walkthrough_reason: 'por que esta entrega não precisa da navegação'
+  walkthrough_again: 'o push mudou a tela: a navegação registrada na rodada anterior não fala por ela — o roteiro novo volta a ser pedido'
+  walkthrough_no_verdict: 'não há veredito em {package}: a navegação se registra depois do `conclude`'
+  walkthrough_nothing: 'esta revisão não tem roteiro de navegação: nenhuma tela mudou, ou o leitor de usabilidade não escreveu passos — não há o que registrar'
+  walkthrough_skip_needs_reason: 'dispensar a navegação pede o motivo: --skip --reason "…"'
+  walkthrough_walked: 'navegação registrada por {who}; a revisão foi julgada de novo'
+  walkthrough_skipped: 'navegação dispensada nesta entrega por {who}; a revisão foi julgada de novo'
+  walkthrough_way: 'o que falta é seu: navegar na tela pelos passos do relatório. Depois, `review.py walkthrough --package {package} --done --note "<o que você viu>"` — ou `--skip --reason "<motivo>"` se esta entrega não precisa. Só com a palavra da pessoa.'
   round_line: 'Rodada {n}: {mode} {detail}'
   round_full: 'a entrega inteira.'
   round_delta: 'só o que o push mudou desde'
@@ -681,6 +702,7 @@ run:
   ask_missing: 'sem pedido em disco — a rota inteira só roda com as palavras da própria pessoa, escritas em arquivo'
   bound: 'pacote de {kind} ligado: {path}'
   fix_door: 'as rotas author_fix são uma entrega nova, nas suas palavras: {text}'
+  walk_door: 'a navegação na tela é da pessoa — depois que ela disser que navegou: {text}'
   plan_stop: 'o plano em {path} espera uma pessoa — leia, depois: {command}'
   incident_delivered: 'incidente corrigido e lido uma vez — {report}. O push de `{branch}` é da pessoa. Depois dele: deliver.py evidence --package {package}, e então deliver.py release --package {package}'
   next: 'próximo: {text}'
@@ -689,6 +711,7 @@ run:
   then: 'depois: run.py next --package {path}'
 route_label:
   review_incomplete: Revisão incompleta
+  screen_walkthrough: Navegar na tela
   author_fix: Ajuste do autor
   baseline: Linha de base
   confirm_finding: Confirmar achado
@@ -818,6 +841,7 @@ verdict:
   approved: APROVADO
   closes:
     review_incomplete: a fatia é relida e a revisão re-julgada
+    screen_walkthrough: 'a pessoa diz que navegou (`review.py walkthrough --done`) ou dispensa nesta entrega, com o motivo (`--skip --reason`); a revisão é julgada de novo, não rodada de novo'
     author_fix: o novo push dispara a revisão por delta
     confirm_finding: a pessoa confirma e vira ajuste, ou dispensa com motivo
     human_decision: a decisão registrada no item dispara o re-julgamento
@@ -836,6 +860,7 @@ verdict:
   detail_profile: 'status `{status}`: as classes sem âncora não foram avaliadas, e um APROVADO
     aqui criaria confiança falsa'
   detail_suite: 'suíte: {value}'
+  detail_screen_walkthrough: 'a entrega mudou uma tela e ninguém navegou nela ainda: {n} passo(s), escritos pelo leitor de usabilidade'
   gates:
     business_rules: não fere regra de negócio
     item_covered: contempla o que o item pediu, com a evidência necessária
@@ -847,6 +872,7 @@ verdict:
   qa_pending: '— para o QA, depois da aprovação (declaradas, não seguram {proposal_with_article}):'
   routes:
     review_incomplete: quem conduz a revisão
+    screen_walkthrough: quem vai aprovar — uma pessoa, na tela rodando
     author_fix: autor d{proposal_with_article}
     confirm_finding: revisor humano
     human_decision: tech lead, PO ou arquiteto, conforme a classe

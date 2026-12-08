@@ -193,6 +193,32 @@ SEVERITY_ORDER = ("critical", "required", "nit", "optional", "fyi")
 # that asks it for its reading, and the report that gives that reading a section.
 EXPERIENCE_REVIEWER = "ux-usability-reviewer"
 
+# What that reviewer returned about the delivery as a whole, and what a person did with
+# the walk it wrote. Two files of the review package.
+EXPERIENCE_FILE = "experience.json"
+WALKTHROUGH_FILE = "walkthrough.json"
+# The one item of the route that holds an approval until a person has walked the screen.
+WALKTHROUGH_ITEM = "screen_walkthrough"
+WALKED, WALK_SKIPPED = "walked", "skipped"
+
+
+def screen_walk(package: pathlib.Path) -> dict:
+    """Where the walk of the screen stands in this package: the `steps` the usability
+    reader wrote, whether the walk is `asked` of this delivery — it is unless the review
+    was prepared without it — and the `record` a person left, when they left one.
+
+    Read from disk in one place because the judge and the report must never disagree
+    about it: a report saying "walked" under a verdict still held by the walk is the
+    kind of contradiction a person cannot resolve from where they stand."""
+    def load(name, empty):
+        path = package / name
+        return read_json(path) if path.exists() else empty
+    steps = (load(EXPERIENCE_FILE, {}) or {}).get("walkthrough") or []
+    record = load(WALKTHROUGH_FILE, None)
+    return {"steps": [s for s in steps if isinstance(s, dict)],
+            "asked": (load("manifest.json", {}) or {}).get("walkthrough") is not False,
+            "record": record if isinstance(record, dict) and record.get("state") else None}
+
 
 class UsageError(Exception):
     """Malformed input: the message goes to the person, not into a stack trace."""
