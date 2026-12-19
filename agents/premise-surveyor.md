@@ -40,7 +40,7 @@ JSON only:
   "guarding_tests": ["<refactor only: the existing tests that exercise the code being reshaped>"],
   "related_tests": ["<the existing test FILES that exercise the code the named files hold>"],
   "existing": [
-    {"kind": "definition" | "switch" | "reader",
+    {"kind": "definition" | "switch" | "reader" | "writer" | "caller" | "guard",
      "what": "<the concept, the switch or the column, in the item's words>",
      "where": "<file:line>" | null}
   ],
@@ -58,6 +58,24 @@ JSON only:
     that reads it today. Every new path will have to pass through one predicate.
   - `reader` — for each column or status the delivery will write, the selections that
     filter on it: the queues and pollers whose reach the write changes.
+  - `writer` — for each row, column or field the delivery will validate and then write,
+    every OTHER place that writes it: another handler, a job, a second route. A lock or
+    a transaction the writer adds holds only the writers that take it, so each one is
+    named, one entry apiece.
+  - `caller` — for each method, handler or submit the delivery will change or put a guard
+    on, every caller and every trigger: the second route, the dialog that submits the
+    same form, the shared component that calls back on its own. One entry apiece; `what`
+    says what it calls.
+  - `guard` — when the delivery adds a new way into something that already has one — a
+    route, a handler, a command over the same aggregate — each refusal the standing entry
+    applies: the states it turns away, the owner or tenant it checks, the lock it takes.
+    The writer reapplies each on the new way in, or says why not.
+
+  These three are searched for, never recalled: grep by the name of what is written or
+  called. An outside review of five deliveries (2026-12) held more points on this ground
+  than on any other — a lock the payment handler never took, a submit a dialog reached
+  past the disabled button, a new route that skipped the refusals of the one beside it —
+  and every one sat one search away from the files the item named.
 
 - `central` is true when the item's whole point rests on it: the guard exists, no test
   covers it, the file is where the item says. A central premise that fails ends the

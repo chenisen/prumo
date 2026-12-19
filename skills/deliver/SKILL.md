@@ -249,6 +249,7 @@ stories it decomposes into, each an item for the tracker, and the plan is where 
 ```
 deliver.py prepare --repo R --fix <review package> [--findings ID,ID] [--branch B]
 deliver.py prepare --repo R --item C --item-file ITEM.md --shape S --branch B --continue
+deliver.py prepare --repo R --item C --item-file ANSWERS.md --shape S --branch B --answers-review
 ```
 
 A fix delivers the `author_fix` and `confirm_finding` routes a review opened — asking for
@@ -261,6 +262,16 @@ blocked for having nothing red on the base. A `--continue` that only adds tests 
 itself: `--shape debt --kind coverage-gap`, which `prepare` reminds when the kind is presumed. A widened item is a new ask on a branch that already
 holds a delivery. In both the branch's head is the base, the shape has no gate, and the
 sequence is the three steps above.
+
+**An answer to a review made elsewhere** — a reviewer's threads on the proposal, a
+person's notes — is delivered with `--answers-review`, never by editing the branch by
+hand. The item file holds the points being answered, one per line with its address, and
+which of them the reviewer set aside for later. It is a fix round on the reviewed branch
+(`--branch` is required): the writer names the kind of each defect and searches for its
+siblings, every new branch, state and refusal gets a test of its own, a point set aside
+for later is NOT written, and the sceptic reads the result once — whatever the size —
+looking for the sibling the fix did not reach. Measured over one week of such answers
+written by hand: a third of what the next round of that review raised was born in them.
 
 ## The evidence
 

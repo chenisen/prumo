@@ -122,7 +122,7 @@ const MEASURE_SCHEMA = {
         type: 'object', required: ['kind', 'what', 'where'],
         additionalProperties: false,
         properties: {
-          kind: { enum: ['definition', 'switch', 'reader'] },
+          kind: { enum: ['definition', 'switch', 'reader', 'writer', 'caller', 'guard'] },
           what: { type: 'string' },
           where: { type: ['string', 'null'] },
         },
@@ -199,6 +199,15 @@ const DESIGN_SCHEMA = {
         type: 'object', required: ['title', 'criteria', 'out_of_scope'], additionalProperties: false,
         properties: { title: { type: 'string' }, criteria: { type: 'array', items: { type: 'string' } },
                       out_of_scope: { type: 'string' } },
+      },
+    },
+    // What the cut decided that the item does not state, or states otherwise. Printed
+    // apart in the plan, for the person who approves to confirm with the item's owner.
+    beyond_item: {
+      type: 'array',
+      items: {
+        type: 'object', required: ['task', 'criterion', 'why'], additionalProperties: false,
+        properties: { task: { type: 'string' }, criterion: { type: 'string' }, why: { type: 'string' } },
       },
     },
     checked: { type: 'array', items: { type: 'string' } },
@@ -296,6 +305,14 @@ const common = [
       'decision quoted beside it.'
     : '',
   embed('profile.yml', 'Repository profile'),
+  // What the reviews learned reaches whoever writes, as it has reached whoever reviews
+  // since 2026-11-19: a delivery was being judged against conventions its writer was
+  // never shown.
+  inlined['knowledge.md']
+    ? embed('knowledge.md', 'What earlier reviews of this repository saw at least twice — conventions ' +
+        'the code exhibits, files that keep mattering, defects that were there before. Build on the ' +
+        'first, confirm against the code, and never fix the last unasked: it is not this item\'s')
+    : '',
   `Conventions of this repository, to read BEFORE writing or judging shape: ${JSON.stringify(input.conventions ?? [])}`,
   (input.conventions ?? []).length === 0
     ? 'The conventions list is EMPTY: follow the neighbouring tests and say so in your return.'
@@ -369,6 +386,14 @@ async function measureItem() {
     'In `existing`, give the address of what already stands: the definition of each word of ' +
     'the domain the item leans on, the switch the behaviour sits behind when the item names ' +
     'one, and the selections that filter on each column or status the delivery will write.',
+    // 2026-12, an outside review of five deliveries: the points it held most were one
+    // search away from the files the item named — a second writer the new lock never
+    // reached, a caller that submitted past the guarded button, a sibling entry whose
+    // refusals the new one skipped.
+    'Also in `existing`, searched by name and never recalled: every OTHER `writer` of each ' +
+    'row or field the delivery will validate and then write; every `caller` and trigger of ' +
+    'each method, handler or submit it will change or guard; and, when it adds a new way ' +
+    'into something that already has one, each refusal the standing entry applies, as `guard`.',
   ].filter(Boolean).join('\n'), { label: 'premise-surveyor', phase: 'Measure', schema: MEASURE_SCHEMA })
   if (!measure) throw new Error('premise-surveyor returned nothing — nothing was measured')
   if (item.kind === 'behaviour-change') measure.mutations = []
@@ -421,6 +446,22 @@ async function writeItem(measure, { task = null, earlier = [], previous = null }
         'item — and remove what your fix leaves with no caller and no criterion: a branch no ' +
         'path reaches any more, a helper only a removed path called, a test that drives only ' +
         'such code. Each removal goes in `files`, with its reason in `skipped`.'
+      : '',
+    // One week of 2026-12, five deliveries answered by hand: 34 of the 106 points the
+    // outside review raised sat on those answers. The chains repeat — a guard added on one
+    // handler and not on its twin, a refusal with no way out, a state flag per round, and
+    // a point the reviewer had set aside for later "fixed" into the next blocker.
+    input.outside_review
+      ? 'THIS ROUND ANSWERS A REVIEW MADE OUTSIDE THIS HARNESS, on a branch already delivered; ' +
+        'the item lists its points. Three duties, each visible in your return:\n' +
+        '1. For every point you fix, say what KIND of defect it is, then search for its siblings — ' +
+        'each other caller, handler, entry point or writer where the same defect would stand — and ' +
+        'fix each one or name in `skipped` why it does not apply there. A fix at the one address ' +
+        'the review named is how the next round is born.\n' +
+        '2. Every branch, state or refusal your fix ADDS gets a test of its own; a new refusal is ' +
+        'checked for a way out — the path a person takes after being refused still exists.\n' +
+        '3. A point the item marks as not holding the review — for later, for a follow-up item — is ' +
+        'NOT written in this round unless the item says so in as many words: return it in `skipped`.'
       : '',
     `The files named for this change: ${measure.files.join(', ')}. A file outside them, that the change ` +
     'cannot be delivered without, is declared in `files` with the reason in `skipped`; anything else is a defect.',
@@ -494,6 +535,12 @@ async function refute(measure, written, previous = null) {
       : '',
     'Try to show the test does NOT prove the guard — the values it seeds and the members ' +
     'of a closed set it feeds included. When in doubt, `uncertain`.',
+    input.outside_review
+      ? 'This round answers an outside review. A fix proven at the one address the review named ' +
+        'proves that address: search for the same defect at the sibling callers, handlers and ' +
+        'writers, and for a state or a refusal the fix added that no test drives. One you find ' +
+        'unproven is `does_not_prove`, with its address in `evidence`.'
+      : '',
   ].filter(Boolean).join('\n'), { label: 'proof-skeptic', phase: 'Refute', schema: REFUTATION_SCHEMA })
   log(refutation ? `sceptic: ${refutation.verdict} — ${refutation.reason}`
                  : 'sceptic returned nothing — recorded as uncertain')

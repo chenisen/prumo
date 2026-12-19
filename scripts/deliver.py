@@ -787,6 +787,18 @@ def release_worktree(package: pathlib.Path) -> None:
     print(t("deliver.cli.worktree_removed", path=workdir, branch=man["branch"]["name"]))
 
 
+def learned_inline(repo: str) -> dict:
+    """What earlier reviews of this repository saw at least twice, for whoever WRITES.
+
+    The reviewers have read it since 2026-11-19; the writer never did, so the delivery
+    was judged against conventions its writer was not shown. Same reading, same cap, same
+    sanitising — it carries no identifier of any other delivery. Empty when the
+    repository was never reviewed twice."""
+    from knowledge import reading_for_reviewers
+    learned = reading_for_reviewers(repo)
+    return {"knowledge.md": learned} if learned else {}
+
+
 def prepare(args) -> int:
     package = pathlib.Path(args.package or (dir_packages() / f"{args.repo}-deliver-{int(time.time())}"))
     package.mkdir(parents=True, exist_ok=True)
@@ -795,8 +807,19 @@ def prepare(args) -> int:
     # that branch, and its head is the base, as a fix's is — measured on the first front-end
     # delivery, whose owner added two rules of the same screen after the review approved it.
     continuing = bool(getattr(args, "continue_branch", False))
+    # The item is what a review made OUTSIDE this harness raised — a person on the forge,
+    # another team's pipeline — on a branch already delivered. It is written on that
+    # branch, from its head, like a widened item; and like a fix, its proof is what the
+    # review doubted, so a sceptic reads it whatever its size. Until 2026-12 such an
+    # answer had no door here: `--fix` takes this harness's own review package and
+    # nothing else, so the answers were written by hand, read by nobody, and a third of
+    # what the outside review raised next sat on them.
+    outside = bool(getattr(args, "answers_review", False)) and not fix
+    if outside:
+        continuing = True
     if continuing and not args.branch:
-        raise UsageError(t("deliver.cli.continue_needs_branch"))
+        raise UsageError(t("deliver.cli.answers_review_needs_branch") if outside
+                         else t("deliver.cli.continue_needs_branch"))
     if fix:
         # A fix delivers the routes a review opened, on the review's own branch: the
         # item is written from the findings, and the base is that branch's head, so the
@@ -850,7 +873,11 @@ def prepare(args) -> int:
                    "agent_prefix": _agent_prefix(),
                    # A round that answers a review: its proof is what the review doubted,
                    # so the sceptic reads it whatever its size.
-                   "answers_review": bool(fix),
+                   "answers_review": bool(fix) or outside,
+                   # Whose review it answers. An outside review reads the whole branch
+                   # every time and stops at its first blocker: an answer that closes the
+                   # address it named and leaves the sibling is the next round.
+                   "outside_review": outside,
                    # Where the item began: the base the review measured. A round that
                    # closes a cause reads every earlier round from here, for what it left dead.
                    "item_base": (read_json(fix / "manifest.json").get("merge_base")
@@ -863,7 +890,8 @@ def prepare(args) -> int:
         write_json(package / "deliver-manifest.json", manifest)
         write_json(package / "workflow-args.json", {
             **common_args, "item": manifest["item"],
-            "inline": {"item.md": item_text, **({"related.md": related} if related else {})}})
+            "inline": {"item.md": item_text, **({"related.md": related} if related else {}),
+                       **learned_inline(args.repo)}})
         print("\n" + t("review.package_ready", path=package))
         print(_invocation(package, "design"))
         print(f"deliver.py plan --package {package} --design <the file its return was saved to>")
@@ -887,6 +915,10 @@ def prepare(args) -> int:
     git(repo_dir, "fetch", "-q", "origin", check=False)
     base_sha = man["base"]["sha"]
     base_name = man["base"]["name"]
+    if outside:
+        # Where the item began, for the writer that closes a cause: every earlier round
+        # of the branch is read from the base it was cut from.
+        common_args["item_base"] = base_sha
 
     # F4 — the branch, cut from the base before anything is written. A fix continues
     # the branch it was asked about, and that branch's head is its base.
@@ -944,7 +976,8 @@ def prepare(args) -> int:
         "evidence": block.get("evidence"),
         "evidence_dir": str(dir_reports() / args.repo / f"{args.item}-deliver" / "evidence"),
         "inline": {"item.md": item_text, "profile.yml": profile_extract(profile, package),
-                   **({"related.md": related} if related else {})},
+                   **({"related.md": related} if related else {}),
+                   **learned_inline(args.repo)},
     })
     print("\n" + t("review.package_ready", path=package))
     print(t("deliver.cli.branch_at", branch=name, path=workdir, base=base_sha[:12]))
@@ -1077,6 +1110,12 @@ def render_design(man: dict, design: dict) -> str:
         lines += ["", f"story  {st['title']}"]
         lines += [f"  ✔ {c}" for c in st["criteria"]]
         lines.append(f"  not: {st['out_of_scope']}")
+    if design.get("beyond_item"):
+        # What the cut decided on the item's behalf. Three deliveries of 2026-12 were
+        # written faithfully to a design that contradicted the item, and the first person
+        # to see the difference was a reviewer, after the proposal was open.
+        lines += ["", L("beyond_item"), f"  {t('deliver.report.beyond_item_note')}"]
+        lines += [f"  {b['task']}  {b['criterion']} — {b['why']}" for b in design["beyond_item"]]
     lines.append("")
     return "\n".join(lines)
 
@@ -1851,6 +1890,8 @@ def main() -> int:
     a.add_argument("--findings", help=t("deliver.cli.help_findings"))
     a.add_argument("--continue", dest="continue_branch", action="store_true",
                    help="write the item on --branch, which already holds a delivery; its head is the base")
+    a.add_argument("--answers-review", dest="answers_review", action="store_true",
+                   help=t("deliver.cli.help_answers_review"))
     a.add_argument("--shape", choices=sorted(SHAPES), help="the item's shape; or --type")
     a.add_argument("--type", help="the tracker's type name, mapped by prumo.yml `tracker.shapes`")
     pl = sub.add_parser("plan")

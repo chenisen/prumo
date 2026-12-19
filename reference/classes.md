@@ -88,6 +88,15 @@ walked it (`review.py walkthrough --done`) or waives it for that delivery with a
 the delivery in homologation; the walk gives the approver the context of what they are
 approving.
 
+## A file created on anchored ground
+
+A class that asks for path **and** pattern — `A3`, `A5`, `A6`, `B3`, `B6` when the
+profile anchors them — fires when a changed file sits on the anchored path and a pattern
+matches the diff. A **production** file the change **creates** on that path fires such a
+class alone: the patterns were written for the code that stood there, and new ground is
+where they have nothing to match. The evidence says which of the two fired it. Tests and
+documents created there fire nothing, and `A8` is never fired this way.
+
 ## The eight that need no profile
 
 `A3`, `A5`, `A6`, `A8`, `A9`, `B6`, `B7` and `B8` work in any repository with no anchor

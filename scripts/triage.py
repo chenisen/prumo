@@ -248,9 +248,23 @@ def assess_class(class_id: str, meta: dict, profile: dict, change: dict,
             if RE_TEST.search(f):
                 by_pattern.append({"file": f, "by": t("triage.by_removed_test")})
 
+    # A production file the change CREATED on the ground the profile marked. A pattern
+    # catches the words it knows, on the lines it is given; a new file on that ground is
+    # the ground written anew, whatever words it uses. Measured on 2026-12: a delivery of
+    # five thousand lines added two guards and a calculator under the path the profile
+    # anchors its business rules to, used none of the six words the universal pattern
+    # looks for, and the reader of domain rules was skipped on every round — "nothing
+    # matched the anchor", with the path matched.
+    # Only for a class that asks what the system DOES, and only for production code: a
+    # test file created where the tests live is not a test weakened.
+    created = (set(change.get("added") or []) & set(shape["production_files"])
+               if meta.get("production_only") else set())
+    by_created = [{"file": e["file"], "by": t("triage.by_created_on_anchor")}
+                  for e in by_path if e["file"] in created]
+
     has_paths = bool((anchor or {}).get("paths"))
     if meta.get("combination") == "e" and has_paths and patterns:
-        evidence = (by_path[:2] + by_pattern) if (by_path and by_pattern) else []
+        evidence = (by_path[:2] + by_pattern) if (by_path and by_pattern) else by_created[:2]
     else:
         evidence = by_path + by_pattern
 
@@ -436,11 +450,17 @@ REVIEWERS = [
                                   skip_key="triage.skip_standard_architecture"),
                  "full":     dict(slice="code-and-tests", model="standard", max_turns=24)}),
     dict(agent="contract-compat-reviewer", slice="contract", model="standard",
-         when=lambda shape, classes: _fired(classes, "A1", "A2", "A4")),
+         when=lambda shape, classes, size: _fired(classes, "A1", "A2", "A4")),
+    # The reader of domain rules also runs on any production change past the size the
+    # profile says should have been split: at that size the delivery carries rules
+    # whether or not a pattern found the word, and it is the one reading whose absence
+    # an outside review paid for in full — state guards not reapplied, a sibling
+    # handler's refusals missing, a second writer of the same aggregate.
     dict(agent="domain-rules-reviewer", slice="code-and-tests", model="heavy",
-         when=lambda shape, classes: _fired(classes, "A5")),
+         when=lambda shape, classes, size: _fired(classes, "A5")
+              or (size.get("band") == "split" and bool(shape["production_files"]))),
     dict(agent="performance-ops-reviewer", slice="code-and-config", model="standard",
-         when=lambda shape, classes: _fired(classes, "A10", "B7")),
+         when=lambda shape, classes, size: _fired(classes, "A10", "B7")),
     # The one reviewer that stands where the user stands. It runs when the class that
     # asks "did a screen, a flow or interface text change?" fired — where the interface
     # lives is the profile's to say, never this table's — and the change carries
@@ -448,7 +468,7 @@ REVIEWERS = [
     # screen changed no screen. Interface text often lives in a config format, so a
     # config-only change still reads. Its slice is the interface files alone.
     dict(agent=EXPERIENCE_REVIEWER, slice="interface", model="standard",
-         when=lambda shape, classes: _fired(classes, "B5")
+         when=lambda shape, classes, size: _fired(classes, "B5")
               and bool(shape["production_files"] or shape["config_files"])),
 ]
 
@@ -533,7 +553,7 @@ def activation_plan(profile: dict, change: dict, classes: list[dict], size: dict
     for r in REVIEWERS:
         if "when" in r:
             # Class-triggered: the fired class decides, at any level.
-            if not r["when"](shape, classes):
+            if not r["when"](shape, classes, size):
                 skipped.append({"agent": r["agent"],
                                 "reason": t("triage.reviewer_not_triggered")})
                 continue

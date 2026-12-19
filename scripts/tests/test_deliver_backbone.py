@@ -21,6 +21,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 import jsonschema
 
@@ -589,6 +590,64 @@ class Spine(Fixture):
         with self.assertRaises(deliver.UsageError):
             deliver.prepare(args)
 
+    def answering(self, branch, package="pkg-answer", **kw):
+        args = argparse.Namespace(repo="repo-x", item="ITEM-1", item_file=str(self.root / "item.md"),
+                                  kind="behaviour-change", branch=branch, package=str(self.root / package),
+                                  fix=None, shape="bug", type=None, continue_branch=False,
+                                  answers_review=True, **kw)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(deliver.prepare(args), 0)
+        return self.root / package
+
+    def test_an_answer_to_an_outside_review_is_written_on_the_reviewed_branch_and_read_by_a_sceptic(self):
+        """A review made outside this harness has no package for `--fix` to take. Its
+        answer is written on the branch that review read, from its head, and a sceptic
+        reads the proof whatever the size — as for a fix of this harness's own review."""
+        package = self.prepare()
+        code, rec = self.conclude(package, PROVING_TEST)
+        branch = rec["branch"]["name"]
+        head = subprocess.run(("git", "rev-parse", "HEAD"), cwd=self.repo,
+                              capture_output=True, text=True).stdout.strip()
+        answer = self.answering(branch)
+        man = json.loads((answer / "deliver-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(man["base"], {"name": branch, "sha": head})
+        self.assertEqual(man["branch"], {"name": branch, "sha": head})
+        handed = json.loads((answer / "workflow-args.json").read_text(encoding="utf-8"))
+        self.assertTrue(handed["answers_review"])
+        self.assertTrue(handed["outside_review"])
+        # every earlier round of the branch is read from the base it was cut from
+        resolved = json.loads((answer / "manifest.json").read_text(encoding="utf-8"))["base"]["sha"]
+        self.assertEqual(handed["item_base"], resolved)
+        self.assertNotEqual(handed["item_base"], head)
+        first = json.loads((package / "workflow-args.json").read_text(encoding="utf-8"))
+        self.assertFalse(first["outside_review"])
+
+    def test_an_answer_to_an_outside_review_without_a_branch_is_refused(self):
+        args = argparse.Namespace(repo="repo-x", item="ITEM-1", item_file=str(self.root / "item.md"),
+                                  kind=None, branch=None, package=str(self.root / "pkg-y"),
+                                  fix=None, shape="bug", type=None, continue_branch=False,
+                                  answers_review=True)
+        from i18n import t
+        with self.assertRaises(deliver.UsageError) as refused:
+            deliver.prepare(args)
+        self.assertEqual(str(refused.exception), t("deliver.cli.answers_review_needs_branch"))
+
+    def test_the_writer_is_handed_what_the_reviews_learned(self):
+        """The reviewers have read the repository's knowledge since 2026-11-19; the
+        writer was judged against it and never shown it."""
+        import knowledge
+        with mock.patch.object(knowledge, "reading_for_reviewers", return_value="- [convention] x\n"):
+            package = self.prepare(package="pkg-learned")
+        handed = json.loads((package / "workflow-args.json").read_text(encoding="utf-8"))
+        self.assertEqual(handed["inline"]["knowledge.md"], "- [convention] x\n")
+
+    def test_a_repository_nobody_reviewed_twice_hands_the_writer_no_knowledge(self):
+        import knowledge
+        with mock.patch.object(knowledge, "reading_for_reviewers", return_value=None):
+            package = self.prepare(package="pkg-unlearned")
+        handed = json.loads((package / "workflow-args.json").read_text(encoding="utf-8"))
+        self.assertNotIn("knowledge.md", handed["inline"])
+
     def test_a_hotfix_waits_for_a_person_and_runs_nothing_until_then(self):
         """The shape asks a gate. Without the approval file the suite and the mutation
         do not run and the record says who is owed; with it, the delivery goes through,
@@ -687,6 +746,25 @@ class Spine(Fixture):
         text = (package / "plan.md").read_text(encoding="utf-8")
         self.assertIn("story  refuse ten", text); self.assertIn("not: eight", text)
         self.assertTrue(json.loads((package / "plan.json").read_text())["gate"])
+
+    def test_the_plan_prints_apart_what_the_design_decided_and_the_item_does_not_state(self):
+        """Three deliveries of 2026-12 were written faithfully to a design that
+        contradicted the item; the first to see it was a reviewer, with the proposal open."""
+        import contextlib, io
+        package = self.prepare(shape="epic")
+        design = {"summary": "one story", "tasks": [], "checked": [],
+                  "stories": [{"title": "refuse ten", "criteria": ["ten is refused"], "out_of_scope": "nine"}],
+                  "beyond_item": [{"task": "T1", "criterion": "eleven passes with a warning",
+                                   "why": "the item is silent above ten"}]}
+        (package / "design.json.in").write_text(json.dumps(design), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            deliver.plan(argparse.Namespace(package=str(package), measure=None, design=str(package / "design.json.in")))
+        text = (package / "plan.md").read_text(encoding="utf-8")
+        self.assertIn(deliver.t("deliver.report.beyond_item"), text)
+        self.assertIn("T1  eleven passes with a warning — the item is silent above ten", text)
+        man = json.loads((package / "deliver-manifest.json").read_text(encoding="utf-8"))
+        self.assertNotIn(deliver.t("deliver.report.beyond_item"),
+                         deliver.render_design(man, {**design, "beyond_item": []}))
 
     def story(self):
         (self.repo / "src" / "a.py").write_text(BUGGY, encoding="utf-8")
@@ -1381,6 +1459,68 @@ class TestTheScepticReadsAProofThatIsTheSubject(unittest.TestCase):
         self.assertIn("const sceptical = (size, written)", self.source)
         self.assertEqual(self.source.count("sceptical("), 2)   # the deliver and the write stage
         self.assertNotIn("=== 'small' || written.blocked ? null", self.source)
+
+
+class TestAnAnswerToAnOutsideReviewLooksBesideTheAddressItWasGiven(unittest.TestCase):
+    """One week of 2026-12: a third of what an outside review raised sat on the answers
+    to its own earlier rounds — a fix at the address it named and not at the sibling, a
+    refusal with no way out, a point set aside for later turned into the next blocker."""
+
+    def setUp(self):
+        self.source = (pathlib.Path(__file__).resolve().parent.parent.parent
+                       / "workflows" / "deliver.js").read_text(encoding="utf-8")
+
+    def test_the_writer_is_told_the_three_duties_only_on_such_a_round(self):
+        self.assertEqual(self.source.count("input.outside_review"), 2)   # the writer and the sceptic
+        for duty in ("search for its siblings", "gets a test of its own",
+                     "NOT written in this round unless the item says so"):
+            self.assertIn(duty, self.source)
+
+    def test_the_sceptic_looks_for_the_sibling_the_fix_did_not_reach(self):
+        self.assertIn("search for the same defect at the sibling callers", self.source)
+
+    def test_the_writer_reads_the_knowledge_when_there_is_any(self):
+        self.assertIn("inlined['knowledge.md']", self.source)
+
+
+class TestTheMeasureLooksOneSearchBeyondTheFilesTheItemNames(unittest.TestCase):
+    """2026-12, an outside review of five deliveries: a second writer the new lock never
+    reached, a caller that submitted past the guarded button, a sibling entry whose
+    refusals the new one skipped — each one search away from the item's own files."""
+
+    KINDS = ("writer", "caller", "guard")
+
+    def setUp(self):
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        self.workflow = (root / "workflows" / "deliver.js").read_text(encoding="utf-8")
+        self.agents = {name: (root / "agents" / f"{name}.md").read_text(encoding="utf-8")
+                       for name in ("premise-surveyor", "change-writer", "task-planner")}
+
+    def test_the_surveyor_may_return_and_is_asked_for_writers_callers_and_guards(self):
+        self.assertIn("['definition', 'switch', 'reader', 'writer', 'caller', 'guard']", self.workflow)
+        self.assertIn("every OTHER `writer`", self.workflow)
+        for kind in self.KINDS:
+            self.assertIn(f"- `{kind}` —", self.agents["premise-surveyor"])
+
+    def test_the_writer_answers_each_of_them_in_the_code_or_says_why_not(self):
+        for kind in self.KINDS:
+            self.assertIn(f"`{kind}`", self.agents["change-writer"])
+        for edge in ("A new way in refuses what the old way refuses", "A lock holds only who takes it",
+                     "An answer can arrive late", "Absent is not zero", "A fix goes to the siblings"):
+            self.assertIn(edge, self.agents["change-writer"])
+
+    def test_the_planner_names_what_it_decided_beyond_the_item_and_the_schema_takes_it(self):
+        import jsonschema
+        self.assertIn("beyond_item: {", self.workflow)
+        self.assertIn('"beyond_item": [', self.agents["task-planner"])
+        schema = json.loads((pathlib.Path(__file__).resolve().parent.parent.parent
+                             / "schemas" / "design.schema.json").read_text(encoding="utf-8"))
+        design = {"summary": "s", "tasks": [], "stories": [], "checked": [],
+                  "beyond_item": [{"task": "T1", "criterion": "c", "why": "w"}]}
+        jsonschema.validate(design, schema)
+        jsonschema.validate({k: v for k, v in design.items() if k != "beyond_item"}, schema)
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate({**design, "beyond_item": [{"task": "T1"}]}, schema)
 
 
 class TestARoundThatClosesACauseTrimsTheEarlierOnes(unittest.TestCase):

@@ -75,6 +75,32 @@ class TestWhichRoundItIs(unittest.TestCase):
     def test_from_the_third_on_no_reviewer_runs(self):
         self.assertEqual(self.plan([self.line(), self.line()])["mode"], "recheck")
 
+    def third(self, head, **kw):
+        with mock.patch.object(delta, "history", return_value=[self.line(), self.line()]):
+            return delta.plan_round(self.repo, "r", "branch", head, **kw)
+
+    def test_a_third_round_reads_a_push_that_created_a_production_file(self):
+        plan = self.third(commit(self.repo, "src/new_guard.py", "def guard():\n    return True\n"))
+        self.assertEqual(plan["mode"], "delta")
+        self.assertIn("1", plan["reason"])
+
+    def test_a_third_round_reads_a_push_larger_than_the_profile_calls_ideal(self):
+        self.first = commit(self.repo, "src/old.py", "x = 0\n")
+        head = commit(self.repo, "src/old.py", "\n".join(f"x = {n}" for n in range(12)))
+        self.assertEqual(self.third(head, reads_above=10)["mode"], "delta")
+        self.assertEqual(self.third(head, reads_above=100)["mode"], "recheck")
+
+    def test_a_third_round_whose_push_only_proves_or_documents_reads_nothing(self):
+        commit(self.repo, "tests/test_new.py", "def test_it():\n    assert True\n")
+        head = commit(self.repo, "docs/note.md", "\n".join(f"prose {n}" for n in range(300)))
+        self.assertEqual(self.third(head, reads_above=10)["mode"], "recheck")
+
+    def test_the_weight_of_a_push_counts_production_only(self):
+        commit(self.repo, "tests/test_new.py", "def test_it():\n    assert True\n")
+        head = commit(self.repo, "src/b.py", "x = 1\ny = 2\n")
+        self.assertEqual(delta.push_weight(self.repo, self.first, head),
+                         {"created": ["src/b.py"], "lines": 2})
+
     def test_a_person_can_ask_for_the_whole_delivery_again(self):
         plan = self.plan([self.line()], full=True)
         self.assertEqual((plan["n"], plan["mode"]), (2, "full"))

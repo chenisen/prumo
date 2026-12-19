@@ -45,6 +45,28 @@ Look for:
    is "nothing", that is a finding — and the verification belongs to a person, with an
    audit trail.
 
+5. **A new way in that skips what the old way refuses.** When the change adds a route, a
+   handler or a command over something that already has one, list the refusals the
+   standing entry applies — the states it turns away, the owner or tenant it checks, the
+   lock it takes — and say, for each, whether the new entry applies it. An exemption
+   inherited by reusing a helper is a decision somebody took without saying: name it.
+6. **A state the item calls out of scope that the new path still reaches.** Out of scope
+   about a state means the new path refuses it. A path that lets it through has decided
+   the question the item set aside.
+7. **Half a failure.** When part of a computation fails — one item of several, one call
+   of two — what was already valid survives, and what is missing reads as missing. An
+   absent value turned into zero, an empty answer read as "nothing to charge", a whole
+   result discarded for one bad line: each is a finding, with the input that produces it.
+8. **One set, several definitions.** When the query, the simulation, the guard and the
+   write each decide "which lines count", they are one rule written several times.
+   Search for the others before judging the one in the diff: a correction that reached
+   one of them is a finding on the rest.
+
+Items 5 to 8 are what an outside review held most on two deliveries this reader was
+never run on (2026-12). They are read one search beyond the slice — the sibling entry,
+the other definitions — and that search is part of your reading: say in `checked` what
+you opened.
+
 You do not know this project's domain in advance. Everything you claim about it has to
 come from the material you read, with the citation. An invariant you assumed and did not
 find written down is a **question**, not a finding.

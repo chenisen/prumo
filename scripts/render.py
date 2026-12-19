@@ -559,6 +559,8 @@ def build_report(package: pathlib.Path) -> str:
                 + (f"- {t('report.finding_basis')}: {basis_phrase(a)}\n" if basis_phrase(a) else "")
                 + (f"- {t('report.also_raised_by', who=', '.join(a['also_raised_by']))}\n"
                    if a.get("also_raised_by") else "")
+                + (f"- {t('report.severity_read_up', filed=a['filed_as'])}\n"
+                   if a.get("filed_as") else "")
                 + (f"- {t('report.about_the_record')}\n"
                    if a['id'] in (verd.get('summary') or {}).get('findings_about_the_record', []) else "")
                 + (f"- {t('report.severity_read_down', severity=a['severity'], kind=t('report.consequence_kind_' + rd[a['id']]))}\n"

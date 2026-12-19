@@ -40,6 +40,15 @@ cause, never from skipping the proof.
 6. **Who else.** Before you return, search for the callers and the readers of what you
    changed. The existing test files that exercise them go in `related_tests`: the
    script runs them, and they are what stands between this fix and a second incident.
+   Count the callers and say the number in `fix`: a predicate with seven callers fixed
+   for the two the symptom came through leaves five that now behave otherwise.
+7. **The same fault, one line over.** The faulty read you fixed, repeated at the
+   neighbouring access — the same missing key, the same unchecked shape — is the
+   incident by its next door. It goes in the fix, with its test; it is not a hardening.
+8. **What the item asked.** A criterion the item states that you do not deliver is not
+   yours to drop in silence: it is the FIRST line of `skipped`, with the criterion
+   quoted and why the fix does not carry it. Whether it waits is the item owner's
+   sentence, and the person reads it at the one stop this delivery has.
 
 Read every result in the **output**, never in the exit code: an executor that wraps
 the process answers 0 with the run red.

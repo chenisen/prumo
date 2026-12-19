@@ -140,6 +140,8 @@ deliver:
     fix_unknown_findings: 'a revisão em {path} não tem o achado {ids}'
     fix_confirmed_by_asking: 'incerto na revisão; pedir esta correção é a confirmação da pessoa'
     help_findings: 'com --fix, os ids de achado que a pessoa escolheu, separados por vírgula, de qualquer severidade'
+    help_answers_review: 'o item responde a uma revisão de fora deste harness: escrito na --branch e lido por um cético'
+    answers_review_needs_branch: '--answers-review escreve na branch que a revisão de fora leu: diga qual com --branch.'
     fix_needs_branch: 'a origem da revisão é `{origin}`, não uma branch — passe --branch'
     continue_needs_branch: '--continue escreve numa branch que já existe — passe --branch'
     stage_return_missing: '{path} é um retorno do workflow deliver sem `{field}` — é o arquivo da etapa certa?'
@@ -181,6 +183,8 @@ deliver:
     branch: BRANCH
     diff: DIFF
     existing: JÁ EXISTE
+    beyond_item: FORA DO ITEM
+    beyond_item_note: 'o desenho decidiu estes; o item não os declara — confirme com quem é dono do item antes da escrita'
     existing_none: 'procurado, nenhum encontrado'
     item: ITEM
     next: PRÓXIMO
@@ -215,6 +219,7 @@ delta:
   full_asked: 'pedida com --full.'
   no_package: 'a rodada anterior não deixou pacote para continuar.'
   head_gone: 'o head que a rodada anterior revisou ({sha}) não está mais no repositório.'
+  push_wrote_anew: 'o push escreveu código novo — {lines} linha(s) de produção, {created} arquivo(s) de produção novo(s) — então os revisores o leem, seja qual for a rodada.'
 derive:
   already_exists: '{repo}: já existe ({status}); use --force para sobrescrever'
   base_ambiguous: existe `origin/homolog` além do HEAD `{head}` — uma pessoa decide qual é a base
@@ -460,6 +465,7 @@ report:
   q_none: 'Nenhuma.'
   consequence_kind_proof_extra: 'um teste poderia fixar mais, mas o comportamento já tem teste que fica vermelho sem ele'
   also_raised_by: 'também apontado por: {who}'
+  severity_read_up: 'arquivado como `{filed}` pelo revisor; uma segunda leitura confirmou o defeito, então é cobrado como `required`'
   finding_basis: 'base'
   finding_carried: '_(aberto desde uma rodada anterior)_'
   finding_already_reviewed: '_(sobre código que a rodada anterior já leu — não segura)_'
@@ -750,6 +756,7 @@ telemetry:
   unmeasured: 'telemetria: NÃO MEDIDA — {reason}'
 triage:
   by_anchor_path: caminho da âncora
+  by_created_on_anchor: arquivo de produção criado no caminho da âncora
   by_removed_test: arquivo de teste removido
   check_not_declared: não declarada no perfil
   effort_full_ceiling: '{n} arquivo(s) acima do teto de tamanho'

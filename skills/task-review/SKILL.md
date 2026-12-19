@@ -59,7 +59,9 @@ origin; nobody chooses it.
 A finding a later round raises on code the push did not change is shown and holds
 nothing: that code was read once, and a second reading that disagrees is the harness
 varying, not the delivery changing. `--full` reads the whole delivery again at any round,
-when a person asks for it. A `prepare` over a head already reviewed stops and says so.
+when a person asks for it. A round from the third on whose push **created a production
+file, or changed more production lines than the profile's `size.ideal`**, is read as a
+delta — new code is read once, whatever the round's number — and `prepare` says so. A `prepare` over a head already reviewed stops and says so.
 
 ## What holds the approval
 
@@ -107,8 +109,17 @@ Four rules travel in every reviewer's prompt, and the judge enforces what code c
 - **The prose is written in the installation's language.**
 
 The workflow then merges the same cause raised by more than one reviewer into one
-finding, sends only the blocking ones to the sceptic, and returns everything else as
-`unverified` — the reviewer's word, read once.
+finding and sends the blocking ones to the sceptic. It sends as well — five at most —
+each finding filed **below** blocking whose reviewer marked `defect_stated`: it names an
+input and the wrong result the code gives on it. Confirmed as behaviour and as this
+change's own, that finding is charged as `required` and the report says what it was
+filed as; anything less leaves it as filed. Everything else is returned `unverified` —
+the reviewer's word, read once.
+
+Two things the triage decides on its own from 4.4.0: a production file **created** on a
+class's anchored path fires that class without waiting for a pattern (new ground is the
+ground the patterns were never written for), and a delivery in the `split` band that
+changes production code activates the domain reviewer whether or not its class fired.
 
 ## Reading as the user
 

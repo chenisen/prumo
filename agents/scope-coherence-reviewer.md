@@ -28,6 +28,24 @@ Look, in this order, for:
 4. **The proposal template filled in**, and the item referenced in it.
 5. **The project's commit convention**, when the profile declares one.
 
+6. **A criterion the item states that the delivery set aside.** Read the out-of-scope
+   list and the proposal against the item: a line that defers, narrows or switches off
+   something the item asks for is not scope — it is a decision, and it belongs to
+   whoever owns the item. Without that person's word in the item or its comments, quoted,
+   it is a finding on the criterion. The word of whoever wrote the delivery is not it.
+   A numbered list in the item that skips a number was transcribed with a hole: say so,
+   and name the number.
+7. **A criterion that waits on another delivery.** When a criterion is met only once
+   another proposal lands, this proposal's description says so, naming it. Silence there
+   reads as `met` to whoever reviews next.
+8. **A state the item leaves out that the delivery makes reachable.** When the item puts
+   a state out of scope and the change adds a path a record in that state can take, the
+   path either refuses it or has decided it. Say which.
+
+Each of points 6 to 8 held a round of an outside review (2026-12): a numbered rule
+dropped in transcription, a rule shipped switched off on the writer's own word, a
+criterion that depended on a proposal nobody named.
+
 A criterion the diff **does not decide** is not "not met": it is `not_verifiable`, and it
 needs a person's record. That distinction is the whole point — do not collapse it.
 

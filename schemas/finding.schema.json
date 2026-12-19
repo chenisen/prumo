@@ -191,6 +191,22 @@
         "null"
       ],
       "description": "the review package this finding was raised in, when a later round carries it because it is still open"
+    },
+    "defect_stated": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "the reviewer's own word that the finding names an input and the wrong result this code gives on it, whatever severity it filed; such a finding below blocking is read a second time"
+    },
+    "filed_as": {
+      "enum": [
+        "nit",
+        "optional",
+        "fyi",
+        null
+      ],
+      "description": "the severity the reviewer filed, when the second reading confirmed the finding as behaviour and raised it to `required`"
     }
   },
   "allOf": [

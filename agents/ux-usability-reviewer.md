@@ -31,6 +31,13 @@ that. Where the profile is silent, judge only what is universal.
 3. **For every view, list, form and action the change adds or alters, find each state in
    the code** — loading, empty, error, success, disabled, long content, no permission. A
    state with no code is what the person meets on a bad day.
+   **The states often live outside your slice.** A view reads loading, disabled and
+   error from a hook, a controller or a store, and your slice holds the view. Before you
+   write that a state is handled — or that you "could not confirm it in this slice" —
+   open the file the view takes that state from: it is the one place besides a finding
+   where you read beyond the slice. On one delivery (2026-12) this reading returned only
+   polish while an outside review held thirteen points on pending, disabled and error
+   states, most of them in the hooks the view imported.
 4. **Read the words**: labels, buttons, messages, errors — are they the person's words,
    and does an error say what to do next?
 5. **Read for access**: a name, a role and a state for every control; the keyboard path;

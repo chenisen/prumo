@@ -38,6 +38,20 @@ Read the measurement (the guard, its line, the mutation) and the files written. 
    enumeration or a status, a test for the one member the writer had in mind leaves the
    others unread: name the member whose outcome the item states and no test asserts.
 6. **Is anything outside the named files touched?** Say so; the script measures it too.
+7. **Would the mutants the code suggests go red?** The mutation the measurement names is
+   the one the item thought of. Read the code under proof and try, in your head, the
+   ones it offers — each operand of an `or` / `and` removed; each arm of a branch on a
+   closed set, the default included, swapped with its neighbour; each element of a
+   literal list removed; a loop cut at its first item; a mapped field nulled or swapped
+   with the one beside it; a coercion replaced by a strict check; the driven value set to
+   the default or to the fixture's own constant. For each, name the test that would go
+   red. One that leaves every test green **on a part of the guard the criterion states**
+   is `does_not_prove`, with the mutant in `reason` and its line in `evidence`; on a part
+   the criterion does not state, it goes in `reason` as a suggestion.
+
+   A reviewer outside this harness ran some eighty mutants by hand on one delivery of
+   proofs (2026-12); among those that stayed green were a default arm no input reached,
+   an operand of a chain, a member of a literal list and a loop only ever fed one item. "Unreachable" is a measurement, never a belief: say what stops the input.
 
 On a **second attempt** on the same tree, the change under review is every file of the
 measurement that differs from the base, not only the files the request lists.

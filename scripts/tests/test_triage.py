@@ -212,6 +212,73 @@ class TestCombinationAndOr(unittest.TestCase):
                          "fired")
 
 
+class TestGroundWrittenAnew(unittest.TestCase):
+    """A class that asks for path AND pattern used to stay silent on a new file that used
+    none of the pattern's words — on the very ground the profile marked."""
+
+    GUARD = ("diff --git a/app/Guard/StateGuard.php b/app/Guard/StateGuard.php\n"
+             "+final class StateGuard\n+{\n+    public function allows(Order $o): bool\n"
+             "+    {\n+        return ! $o->isConcluded();\n+    }\n+}\n")
+    ANCHORED = {"A5": {"paths": ["app/Guard/**"]}}
+
+    def created(self, files, diff, lines=10):
+        return {**change(files, diff, lines=lines), "added": list(files)}
+
+    def test_a_production_file_created_on_the_anchor_path_fires_alone(self):
+        r = assess("A5", minimal_profile(anchors=self.ANCHORED),
+                   self.created(["app/Guard/StateGuard.php"], self.GUARD))
+        self.assertEqual(r["state"], "fired")
+        self.assertEqual(r["evidence"][0]["file"], "app/Guard/StateGuard.php")
+
+    def test_an_edited_file_on_the_anchor_path_still_needs_the_pattern(self):
+        r = assess("A5", minimal_profile(anchors=self.ANCHORED),
+                   change(["app/Guard/StateGuard.php"], self.GUARD))
+        self.assertEqual(r["state"], "did_not_fire")
+
+    def test_a_created_file_off_the_anchor_path_does_not_fire(self):
+        diff = self.GUARD.replace("app/Guard/", "app/Other/")
+        r = assess("A5", minimal_profile(anchors=self.ANCHORED),
+                   self.created(["app/Other/StateGuard.php"], diff))
+        self.assertEqual(r["state"], "did_not_fire")
+
+    def test_a_created_test_on_the_anchor_path_does_not_fire(self):
+        diff = self.GUARD.replace("StateGuard.php", "StateGuardTest.php")
+        r = assess("A5", minimal_profile(anchors=self.ANCHORED),
+                   self.created(["app/Guard/StateGuardTest.php"], diff))
+        self.assertEqual(r["state"], "did_not_fire")
+
+    def test_a_test_created_where_the_tests_live_is_not_a_test_weakened(self):
+        diff = ("diff --git a/tests/NewTest.php b/tests/NewTest.php\n"
+                "+final class NewTest extends TestCase\n+{\n+}\n")
+        r = assess("A8", minimal_profile(anchors={"A8": {"paths": ["tests/**"]}}),
+                   self.created(["tests/NewTest.php"], diff))
+        self.assertEqual(r["state"], "did_not_fire")
+
+    def test_a_document_created_on_the_anchor_path_does_not_fire(self):
+        diff = "diff --git a/app/Guard/README.md b/app/Guard/README.md\n+# guards\n"
+        r = assess("A5", minimal_profile(anchors=self.ANCHORED),
+                   self.created(["app/Guard/README.md"], diff))
+        self.assertEqual(r["state"], "did_not_fire")
+
+    def test_past_the_split_threshold_a_production_change_is_read_for_domain_rules(self):
+        p = minimal_profile()
+        big = change(["app/x.php"], lines=1500)
+        plan = activation_plan(p, big, triage_classes(p, big, CAP_ALL), size_band(p, big))
+        self.assertIn("domain-rules-reviewer", [r["agent"] for r in plan["reviewers"]])
+
+    def test_below_the_split_threshold_domain_rules_wait_for_the_class(self):
+        p = minimal_profile()
+        m = change(["app/x.php"], lines=400)
+        plan = activation_plan(p, m, triage_classes(p, m, CAP_ALL), size_band(p, m))
+        self.assertIn("domain-rules-reviewer", [s["agent"] for s in plan["skipped"]])
+
+    def test_past_the_split_threshold_a_proof_only_change_is_not(self):
+        p = minimal_profile()
+        m = change(["tests/Feature/XTest.php"], lines=1500)
+        plan = activation_plan(p, m, triage_classes(p, m, CAP_ALL), size_band(p, m))
+        self.assertNotIn("domain-rules-reviewer", [r["agent"] for r in plan["reviewers"]])
+
+
 class TestCodeShapeInsideADocument(unittest.TestCase):
     """Hunting for the SHAPE of code inside a .md finds the WORD, not the fact.
     Measured on a real proposal: `Container` matched Docker's "container", in a markdown."""

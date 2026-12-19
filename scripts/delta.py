@@ -6,6 +6,15 @@
     first round reviewed, and what that round left open is re-checked at the new head.
   * round 3 on — `recheck`: no reviewer runs. The only question left is whether what is
     open was fixed, so a review converges instead of finding anew on every pass.
+  * unless the push **wrote anew**: a production file that did not exist, or more
+    production lines than the profile calls ideal for a whole change. Such a round is a
+    `delta` again, whatever its number — the reviewers read what the push changed.
+
+The number of a round says how often the delivery was read; it says nothing about what
+the last push holds. Measured over one week of 2026-12: of 106 points an outside review
+raised on five deliveries, 34 sat on code written AFTER the last reading — answers to
+that review, one of 779 lines, none read by anyone here. A convergence rule that counts
+rounds would have left every one of them unread even had they come through it.
 
 A finding a later round raises on code the push did not touch is shown and holds
 nothing: that code was read once already, and a second reading that disagrees with the
@@ -51,10 +60,41 @@ def history(repo: str, origin: str) -> list[dict]:
     return out
 
 
+def push_weight(repo_dir: pathlib.Path, since: str, head: str) -> dict:
+    """What a push wrote outside proof, prose and configuration: the production files it
+    created and the production lines it added or removed. Read from git, never asked."""
+    from common import is_document
+    from triage import RE_TEST, _is_config
+
+    def production(path: str) -> bool:
+        return not is_document(path) and not RE_TEST.search(path) and not _is_config(path)
+
+    def run(*args: str) -> str:
+        return subprocess.run(("git", "-C", str(repo_dir), "diff", *args, since, head),
+                              capture_output=True, text=True).stdout
+
+    created = [line.split("\t", 1)[1] for line in run("--name-status", "--diff-filter=A").splitlines()
+               if "\t" in line and production(line.split("\t", 1)[1])]
+    lines = 0
+    for row in run("--numstat").splitlines():
+        parts = row.split("\t")
+        if len(parts) == 3 and production(parts[2]):
+            lines += sum(int(n) for n in parts[:2] if n.isdigit())
+    return {"created": created, "lines": lines}
+
+
+def wrote_anew(weight: dict, reads_above: int) -> bool:
+    """Whether a push holds code no round has read in a measure that asks for a reading."""
+    return bool(weight["created"]) or weight["lines"] > reads_above
+
+
 def plan_round(repo_dir: pathlib.Path, repo: str, origin: str, head: str,
-               full: bool = False) -> dict:
+               full: bool = False, reads_above: int = 100) -> dict:
     """The round this review is, from what was concluded before it. `full` whenever the
-    earlier round cannot be built on — it left no package, or its head is gone."""
+    earlier round cannot be built on — it left no package, or its head is gone.
+
+    `reads_above` is the profile's `size.ideal`: a push from the third round on that
+    writes more production than that, or creates a production file, is read."""
     earlier = history(repo, origin)
     round_ = {"n": len(earlier) + 1, "mode": FULL}
     if not earlier:
@@ -71,9 +111,15 @@ def plan_round(repo_dir: pathlib.Path, repo: str, origin: str, head: str,
                            capture_output=True, text=True).returncode == 0
     if not since or not known:
         return {**round_, "reason": t("delta.head_gone", sha=since[:12])}
-    return {"n": round_["n"], "mode": DELTA if len(earlier) == 1 else RECHECK,
-            "since": since, "same_head": since == head,
-            "previous_package": str(previous)}
+    planned = {"n": round_["n"], "mode": DELTA if len(earlier) == 1 else RECHECK,
+               "since": since, "same_head": since == head,
+               "previous_package": str(previous)}
+    if planned["mode"] == RECHECK and since != head:
+        weight = push_weight(repo_dir, since, head)
+        if wrote_anew(weight, reads_above):
+            planned.update(mode=DELTA, reason=t("delta.push_wrote_anew", lines=weight["lines"],
+                                                created=len(weight["created"])))
+    return planned
 
 
 def carry(package: pathlib.Path, round_: dict) -> dict:

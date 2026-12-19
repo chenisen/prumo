@@ -282,6 +282,24 @@ class TestTheReportGivesTheReadingItsPlace(unittest.TestCase):
         self.assertNotIn(t("report.experience_label_holds"), not_held)
         self.assertIn(t("report.experience_label_friction"), self.first_screen(not_held))
 
+    def test_a_finding_raised_by_the_second_reading_says_what_it_was_filed_as(self):
+        raised = {**self.ux("COR-1", "required"), "reviewer": "correctness-proof-reviewer",
+                  "status": "confirmed", "consequence_kind": "behaviour", "filed_as": "fyi",
+                  "defect_stated": True}
+        report = self.report(held=["COR-1"], plan=self.PLAN, experience=self.EXPERIENCE,
+                             findings=[raised, self.ux("UX-1")])
+        self.assertEqual(report.count(t("report.severity_read_up", filed="fyi")), 1)
+
+    def test_a_raised_finding_is_a_finding_the_schema_knows(self):
+        import json, jsonschema
+        schema = json.loads((pathlib.Path(__file__).resolve().parent.parent.parent
+                             / "schemas" / "finding.schema.json").read_text(encoding="utf-8"))
+        raised = {**self.ux("COR-1", "required"), "status": "confirmed",
+                  "consequence_kind": "behaviour", "filed_as": "fyi", "defect_stated": True}
+        jsonschema.validate(raised, schema)
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate({**raised, "filed_as": "required"}, schema)
+
     def test_a_reading_with_nothing_against_the_person_says_so(self):
         report = self.report(plan=self.PLAN, experience=self.EXPERIENCE, findings=[])
         self.assertIn(t("report.experience_label_clear"), self.first_screen(report))

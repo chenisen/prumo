@@ -186,6 +186,9 @@ const FINDINGS_SCHEMA = {
           // The consequence lands on a consumer the item does not name — a caller, a route,
           // another command — reached because the change widened something it shares.
           beyond_item: { type: ['boolean', 'null'] },
+          // The finding names an input and the wrong result this code gives on it,
+          // whatever severity it was filed under. See UNDERSTATED below.
+          defect_stated: { type: ['boolean', 'null'] },
         },
       },
     },
@@ -543,6 +546,15 @@ const context = (slice) => [
     + 'Its `form` is then to give the item\'s own path its own entry and leave that consumer '
     + 'exactly as the base has it — never to adapt the consumer to the widening. A consumer '
     + 'the item names is `beyond_item: false`.',
+  // One week of 2026-12: eight points an outside review held had been SEEN here first and
+  // filed as `fyi` or `nit` — "a narrow window, unreachable today", "for QA to confirm" —
+  // so no sceptic ever read them. How likely a path is, is not the reviewer's to settle
+  // alone: it says what it saw, and a second reading decides.
+  'When a finding names an INPUT and the WRONG RESULT this code gives on it — a sequence a '
+    + 'person or a caller can produce — set `defect_stated: true`, whatever severity you give '
+    + 'it. A doubt about how likely the path is, or a belief that QA would catch it, lowers '
+    + 'your severity and never this flag: a sceptic reads the finding, and confirmed as '
+    + 'behaviour it holds. Style, naming, a test that could pin more: `defect_stated: false`.',
   'Optional, and NOT part of your review: if reading this repository taught you '
     + 'something true of IT rather than of this change — a convention the code holds to, '
     + 'where a kind of rule lives, how the tests are shaped — return it in '
@@ -748,9 +760,30 @@ const sliceOf = new Map(plan.reviewers.map((r) => [r.agent, r.slice]))
 const NO_VERIFIER =
   "the verifier did not return — the reviewer's word stands, not read a second time"
 
-const verifyBlocking = () => pipeline(blocking, (f) =>
+// The second reading UPWARD. Until 2026-12 only what a reviewer filed as blocking was
+// read twice, so a defect filed as `fyi` decided nothing and nobody checked the label —
+// "the verifier never sees what nobody sent it". It now sees the findings whose reviewer
+// said they state a defect, capped: sending everything is the axis that grows.
+const SECOND_READINGS = 5
+const understated = findings
+  .filter((f) => !['critical', 'required'].includes(f.severity)
+              && f.attributable !== false && f.defect_stated === true)
+  .sort((x, y) => SEVERITY_RANK.indexOf(x.severity) - SEVERITY_RANK.indexOf(y.severity))
+  .slice(0, SECOND_READINGS)
+if (understated.length) {
+  log(`${understated.length} finding(s) filed below blocking state a defect and are read a second time`)
+}
+const NOT_RAISED = 'filed below blocking and read a second time: not confirmed as a defect — '
+
+const secondReading = (f, filedBelow) =>
   agent([
-    'Try to REFUTE this finding. You have not seen the reasoning of whoever raised it.',
+    filedBelow
+      ? `This finding was filed as \`${f.severity}\`, below blocking, by a reviewer who says it ` +
+        'names an input and a wrong result. Try to REFUTE it: you have not seen that reviewer\'s ' +
+        'reasoning. `confirmed` only when you can state the input, the path it takes through ' +
+        'this code, and the wrong result — a path nothing can reach today is `refuted`, with ' +
+        'the reason it cannot be reached.'
+      : 'Try to REFUTE this finding. You have not seen the reasoning of whoever raised it.',
     HEAD_TREE,
     `Claim: ${f.claim}`,
     `Alleged consequence: ${f.consequence}`,
@@ -786,10 +819,27 @@ const verifyBlocking = () => pipeline(blocking, (f) =>
     phase: 'Verification',
     schema: VERIFICATION_SCHEMA,
     ...tiered('heavy'),
-  }).then((v) => ({ ...f, status: v ? v.verdict : 'confirmed',
+  })
+
+const verifyBlocking = () => pipeline(blocking, (f) =>
+  secondReading(f, false).then((v) => ({ ...f, status: v ? v.verdict : 'confirmed',
                     attributable: v ? v.attributable : f.attributable,
                     consequence_kind: v ? v.consequence_kind : null,
                     verifier_reason: v ? v.reason : NO_VERIFIER })))
+
+// Raised only on the three together: confirmed, read as behaviour, and this change's own.
+// Anything less leaves the finding exactly as its reviewer filed it, with the second
+// reading shown beside it. A verifier that did not return raises nothing.
+const verifyUnderstated = () => pipeline(understated, (f) =>
+  secondReading(f, true).then((v) => {
+    if (!v) return null
+    const raised = v.verdict === 'confirmed' && v.consequence_kind === 'behaviour'
+                && v.attributable !== false
+    return raised
+      ? { ...f, severity: 'required', filed_as: f.severity, status: 'confirmed',
+          consequence_kind: 'behaviour', verifier_reason: v.reason }
+      : { ...f, status: 'unverified', verifier_reason: NOT_RAISED + v.reason }
+  }))
 
 // What an earlier round left open, read again at the head. It stood once: only a reading
 // that shows it gone lets it go, so a doubt keeps it open.
@@ -846,7 +896,8 @@ const recheckCriteria = () => pipeline(OPEN_CRITERIA, (c) =>
     ...tiered('heavy'),
   }).then((v) => (v ? { id: c.id, state: v.state, record: v.record } : null)))
 
-const [verified, rechecked, reread] = await parallel([verifyBlocking, recheckOpen, recheckCriteria])
+const [verified, rechecked, reread, readUp] =
+  await parallel([verifyBlocking, recheckOpen, recheckCriteria, verifyUnderstated])
 for (const c of (reread ?? []).filter(Boolean)) criteriaVerdicts.push(c)
 const recheckOf = new Map((rechecked ?? []).filter(Boolean).map((r) => [r.id, r.v]))
 const closed = []
@@ -860,7 +911,12 @@ for (const f of OPEN) {
 }
 if (OPEN.length) log(`${closed.length} of ${OPEN.length} open finding(s) closed by the push`)
 
-const byId = new Map((verified ?? []).filter(Boolean).map((f) => [f.id, f]))
+const byId = new Map([...(verified ?? []), ...(readUp ?? [])].filter(Boolean).map((f) => [f.id, f]))
+const raisedUp = [...byId.values()].filter((f) => f.filed_as)
+if (raisedUp.length) {
+  log(`${raisedUp.length} finding(s) raised to blocking by the second reading: ` +
+      raisedUp.map((f) => `${f.id} (filed ${f.filed_as})`).join(', '))
+}
 const BELOW_BLOCKING =
   "below the blocking severities a finding decides no gate — the reviewer's word, read once"
 const SKIPPED_PRE_EXISTING =

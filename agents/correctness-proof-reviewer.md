@@ -69,6 +69,49 @@ that runs whatever the switch says ships the feature's defects before the featur
 predicate reads the switch; two readings of it drift apart. The proof is a test with the
 switch off that asserts what the base did.
 
+### Between the reading and the writing
+
+When the change validates something and then writes on the strength of it, or waits for
+an answer before it acts, the code beside the diff is in scope — that is where such a
+change breaks:
+
+- **Who else writes it.** For each row or field the change validates and then writes,
+  search for the other writers: another handler, a job, a second route. A lock or a
+  transaction the change adds holds only the writers that take it — name each writer you
+  found and say whether it does. One left outside is a finding, with its address.
+- **The answer that arrives late.** For each call the change waits on — a request, a
+  timer, a deferred callback — say what the code does when the answer comes after its
+  asker is gone, after the input changed, or after a second submission began. That a
+  guard exists is not the answer: say which of the three it holds against. An answer
+  applied to an input that is no longer the current one is a wrong result.
+- **The other way in.** A disabled button, a blocked form, a hidden field guard one
+  entry. Search for whatever else triggers the same submit or the same handler — a
+  dialog's own save, a shared component that calls back on mount, a second route — and
+  say whether the guard stands there too.
+- **The lost answer after the effect.** A failure of transport after the other side
+  already acted is not a refusal: code that reports "nothing happened" on it is wrong on
+  a real path.
+
+An outside review of five deliveries (2026-12) held more points of these kinds than of
+any other, on code read here and passed — a criterion marked `met` on the strength of a
+disabled button, a counter of requests recorded as "ignores stale responses". Every one
+sat one search away from the diff. This is the one reading where opening a file the
+slice does not hold is the reading itself: search by the name of what is written or
+awaited, and say in `checked` what you opened.
+
+**A criterion stated as never or always is `met` by a search, not by the main case.**
+"Nothing is written before the person decides" is a claim about every path that writes.
+Before `met`, name the other paths you looked for; "it holds by construction" and "the
+control is disabled" are the two readings that were wrong.
+
+### What whoever wrote it said they left out
+
+The delivery's record, when it travels with the package, carries what the writer
+skipped. A line there that states a rule of the domain ("exempt orders pass"), a pairing
+it decided ("matched by this field"), or a case it did not test is a claim nobody has
+read: judge it as you would a line of the diff. Three points an outside review held
+(2026-12) had been written down there, in the writer's own words.
+
 ### What only the data answers
 
 You read files, not rows. When the weight of a finding rests on what the data holds — how

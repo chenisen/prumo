@@ -31,6 +31,17 @@
                        "out_of_scope": {"type": "string"}}
       }
     },
+    "beyond_item": {
+      "description": "criteria the design decided that the item does not state, or states otherwise; the plan prints them apart",
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["task", "criterion", "why"],
+        "properties": {"task": {"type": "string"},
+                       "criterion": {"type": "string", "minLength": 1},
+                       "why": {"type": "string", "minLength": 1}}
+      }
+    },
     "checked": {"type": "array", "items": {"type": "string"}}
   }
 }

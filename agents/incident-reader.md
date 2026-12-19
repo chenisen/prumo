@@ -27,6 +27,17 @@ Start from the symptom in the item, not from the fix.
   symptom also arrives in.
 - **The regression.** For every line the diff changes, find who calls it and who reads
   what it writes. A consumer the item does not name must behave as it did on the base.
+  Search by name and **count**: `reason` or `evidence` says how many callers the changed
+  method or predicate has and how many you read. One incident's fix (2026-12) changed a
+  predicate with seven callers and was written for two: a review here found two more,
+  and an outside review the last three.
+- **The symptom's other shapes.** The same faulty read at the line the fix touches, by
+  another input — the same missing key in the neighbouring access — is question 1, never
+  a follow-up: it is the incident, arriving by the next door.
+- **What the item asked and the fix left out.** A criterion the item states that the
+  change does not deliver is said in `reason`, with the criterion quoted. Leaving it out
+  is a decision of whoever owns the item, and a line in `follow_ups` hides that it was
+  taken.
 
 ## What holds, and what does not
 

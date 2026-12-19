@@ -87,6 +87,58 @@ class TestTheFirstRound(WorkflowCase):
         self.assertEqual([l for l in self.labels if l.startswith("verify:")], ["verify:COR-1"])
         self.assertEqual(self.by_id(result)["COR-2"]["status"], "unverified")
 
+    def test_a_defect_filed_below_blocking_is_read_a_second_time_and_raised_when_confirmed(self):
+        """2026-12: eight points an outside review held had been seen here first and filed
+        as `fyi` or `nit`. A finding whose reviewer says it names an input and a wrong
+        result is read by the sceptic; confirmed as behaviour, it is `required`."""
+        result = self.run_workflow(arguments(), {
+            "correctness-proof-reviewer": answer(finding(severity="fyi", defect_stated=True)),
+            "verify:COR-1": VERIFIED,
+        })
+        raised = self.by_id(result)["COR-1"]
+        self.assertEqual((raised["severity"], raised["filed_as"], raised["status"]),
+                         ("required", "fyi", "confirmed"))
+        self.assertEqual(raised["consequence_kind"], "behaviour")
+        self.assertIn("filed as `fyi`, below blocking", self.prompts["verify:COR-1"])
+
+    def test_a_second_reading_that_does_not_confirm_behaviour_leaves_the_finding_as_filed(self):
+        for reading in ({**VERIFIED, "verdict": "refuted"}, {**VERIFIED, "verdict": "uncertain"},
+                        {**VERIFIED, "consequence_kind": "proof_extra"},
+                        {**VERIFIED, "attributable": False}):
+            result = self.run_workflow(arguments(), {
+                "correctness-proof-reviewer": answer(finding(severity="nit", defect_stated=True)),
+                "verify:COR-1": reading,
+            })
+            kept = self.by_id(result)["COR-1"]
+            self.assertEqual((kept["severity"], kept["status"]), ("nit", "unverified"), reading)
+            self.assertNotIn("filed_as", kept)
+            self.assertIn("not confirmed as a defect", kept["verifier_reason"])
+
+    def test_a_second_reading_that_does_not_return_raises_nothing(self):
+        result = self.run_workflow(arguments(), {
+            "correctness-proof-reviewer": answer(finding(severity="fyi", defect_stated=True))})
+        kept = self.by_id(result)["COR-1"]
+        self.assertEqual((kept["severity"], kept["status"]), ("fyi", "unverified"))
+
+    def test_a_finding_that_states_no_defect_or_is_not_this_change_s_is_not_read_twice(self):
+        result = self.run_workflow(arguments(), {
+            "correctness-proof-reviewer": answer(
+                finding(defect_stated=False), finding(),
+                finding(severity="fyi", defect_stated=True, attributable=False)),
+        })
+        self.assertEqual([l for l in self.labels if l.startswith("verify:")], [])
+        self.assertEqual(len(result["findings"]), 3)
+
+    def test_the_second_reading_upward_is_capped(self):
+        many = [finding(severity="fyi", defect_stated=True) for _ in range(8)]
+        self.run_workflow(arguments(), {"correctness-proof-reviewer": answer(*many)})
+        self.assertEqual(len([l for l in self.labels if l.startswith("verify:")]), 5)
+
+    def test_every_reviewer_is_told_when_a_finding_states_a_defect(self):
+        self.run_workflow(arguments(), {})
+        self.assertIn("set `defect_stated: true`, whatever severity you give",
+                      self.prompts["correctness-proof-reviewer"])
+
     def test_a_verifier_that_does_not_return_leaves_the_reviewer_s_word_standing(self):
         result = self.run_workflow(arguments(), {
             "correctness-proof-reviewer": answer(finding(severity="required"))})

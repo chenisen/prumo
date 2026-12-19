@@ -136,6 +136,8 @@ deliver:
     fix_unknown_findings: 'the review at {path} has no finding {ids}'
     fix_confirmed_by_asking: 'uncertain in the review; asking for this fix is the person''s confirmation'
     help_findings: 'with --fix, the finding ids a person chose, comma-separated, whatever their severity'
+    help_answers_review: 'the item answers a review made outside this harness: written on --branch from its head, read by a sceptic'
+    answers_review_needs_branch: '--answers-review writes on the branch the outside review read: say which with --branch.'
     fix_needs_branch: 'the review''s origin is `{origin}`, not a branch — pass --branch'
     continue_needs_branch: '--continue writes on a branch that already exists — pass --branch'
     stage_return_missing: '{path} is a deliver workflow return without `{field}` — is it the right stage''s file?'
@@ -177,6 +179,8 @@ deliver:
     branch: BRANCH
     diff: DIFF
     existing: ALREADY THERE
+    beyond_item: NOT IN THE ITEM
+    beyond_item_note: 'the design decided these; the item does not state them — confirm with whoever owns the item before the write'
     existing_none: 'searched, none found'
     item: ITEM
     next: NEXT
@@ -211,6 +215,7 @@ delta:
   full_asked: 'asked for with --full.'
   no_package: 'the round before left no package to build on.'
   head_gone: 'the head the round before reviewed ({sha}) is no longer in the repository.'
+  push_wrote_anew: 'the push wrote anew — {lines} production line(s), {created} new production file(s) — so the reviewers read it, whatever the round.'
 derive:
   already_exists: '{repo}: already exists ({status}); use --force to overwrite'
   base_ambiguous: '`origin/homolog` exists alongside the HEAD `{head}` — a person decides which
@@ -460,6 +465,7 @@ report:
   q_none: 'None.'
   consequence_kind_proof_extra: 'a test could pin more, but the behaviour already has a test that goes red without it'
   also_raised_by: 'also raised by: {who}'
+  severity_read_up: 'filed as `{filed}` by the reviewer; a second reading confirmed it as a defect, so it is charged as `required`'
   finding_basis: 'basis'
   finding_carried: '_(open since an earlier round)_'
   finding_already_reviewed: '_(on code an earlier round already read — holds nothing)_'
@@ -748,6 +754,7 @@ telemetry:
   unmeasured: 'telemetry: NOT MEASURED — {reason}'
 triage:
   by_anchor_path: anchor path
+  by_created_on_anchor: production file created on the anchor path
   by_removed_test: test file removed
   check_not_declared: not declared in the profile
   effort_full_ceiling: '{n} file(s) over the size ceiling'

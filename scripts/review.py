@@ -721,7 +721,9 @@ def prepare(args) -> int:
     _py("resolver.py", *target, "--package", str(package))
     man = read_json(package / "manifest.json")
     round_ = delta.plan_round(dir_repositories() / args.repo, args.repo, man["origin"],
-                              man["head_sha"], full=getattr(args, "full", False))
+                              man["head_sha"], full=getattr(args, "full", False),
+                              reads_above=int((load_profile(args.repo).get("size") or {})
+                                              .get("ideal", 100)))
     if round_.pop("same_head", False):
         raise UsageError(t("review.round_same_head", head=man["head_sha"][:12]))
     man["round"] = round_

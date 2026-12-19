@@ -108,6 +108,36 @@ Each one is read before the code and proven by a test of its own:
 A query that groups selects only what it groups by or aggregates: any other column comes
 back from whichever row the engine met.
 
+## Beside the address you were given
+
+Five more edges. A change is read at its address and broken one search away from it
+(2026-12: of what an outside review held on five deliveries, the largest share sat
+here). The measurement's `existing` names what it found — `writer`, `caller`, `guard` —
+and each entry is answered in the code or in `skipped`, never left unread:
+
+- **A new way in refuses what the old way refuses.** A route, a handler or a command you
+  add over something that already has one applies every `guard` entry — the states
+  turned away, the owner checked, the lock taken — or `skipped` says why this one does
+  not. A helper reused for its refusals brings its exemptions too: read what it lets
+  through. A state the item calls out of scope is a state the new way in refuses.
+- **A lock holds only who takes it.** A lock or a transaction you add is taken by every
+  `writer` entry, and what was validated is read again inside it. One writer left
+  outside is the race the lock was written against.
+- **An answer can arrive late.** For each call you wait on — a request, a timer, a
+  deferred callback — the code decides what happens when the answer comes after its
+  asker is gone, after the input changed, or after a second submission began; and a
+  failure of transport after the other side acted is not a refusal. Each has a test.
+  A guard on a button is no guard on the `caller` entries that submit past it.
+- **Absent is not zero.** A value the outside did not send, a field that came back empty,
+  one item of several that failed: the result says it is missing, and what was already
+  valid survives. A malformed answer has a test.
+- **A fix goes to the siblings.** When you correct a defect at one address, search for
+  the same defect at the twin handler, the other entry point, the neighbouring field —
+  and fix each or name it in `skipped`.
+
+A test is named in the language its neighbours are named in — the titles already in that
+file, or in the files beside it — whatever language the plan was written in.
+
 **A shared entry is widened for the item, never for its other consumers.** Before you widen
 what a class, an input, a validation or a query accepts, find who else calls it (the
 measurement's `existing` names the readers it found). A consumer the item does not name

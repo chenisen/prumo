@@ -474,6 +474,38 @@ and re-checks what the first left open. From the third on no reviewer runs: the 
 question is whether what is open was fixed. A finding raised on code a round already read
 is shown and holds nothing. `prepare --full` reads everything again when a person asks.
 
+**A push that wrote something new is read, whatever its number.** The third round
+skipping the reviewers stands on the push being a fix. When it creates a production file,
+or changes more production lines than the profile's `size.ideal`, it is new code nobody
+read: that round is a delta, and says so. Tests, documents and configuration never count.
+
+### A defect is read twice, whatever it was filed as
+
+A reviewer says what it saw; how likely the path is, it does not settle alone. A finding
+that names an input and the wrong result the code gives on it carries `defect_stated`,
+and one filed below blocking goes to the sceptic too — five at most. Confirmed as
+behaviour and as this change's own, it is charged as `required`, with `filed_as` keeping
+the reviewer's label and the report saying so. Anything less leaves it as filed.
+
+### One search beyond the diff
+
+A change is read at its address and broken one search away from it. The measure names,
+besides what already stands, every other **writer** of what the delivery validates and
+writes, every **caller** of what it changes or guards, and each refusal of the sibling
+entry (**guard**); the writer answers each in the code or says why not; the reviewers of
+correctness, domain and scope, the delivery's sceptic and the incident reader each carry
+the same search for their own question. A design names in `beyond_item` every criterion
+it decided that the item does not state, and the plan prints those apart.
+
+### An answer to a review made elsewhere
+
+`deliver.py prepare --answers-review --branch B` delivers the answers to a review this
+harness did not write — a reviewer's threads on the proposal. It is a fix round on the
+reviewed branch: the writer is told to name the kind of each defect and search for its
+siblings, to give every new branch, state and refusal a test of its own, and to leave
+unwritten what the review set aside for later; the sceptic reads it once, looking for the
+sibling the fix did not reach, before anything is pushed.
+
 ### How this method changes
 
 A stop is the most expensive thing the method has: it costs a round, and it reads as a
@@ -619,7 +651,9 @@ green checked beside it — and `behaviour-change` — the code does the wrong t
 red on the base's files and green on the writer's, the changed test files only — and `refactor` — the shape changes and the behaviour does not,
 proved by the existing tests that guard it staying green, and refused outright when none
 stands guard. An `author_fix` route a review opened is a `behaviour-change`
-delivered with `--fix`, on the reviewed branch, against its head. A kind the profile
+delivered with `--fix`, on the reviewed branch, against its head; the answer to a review
+made outside the harness goes the same way, with `--answers-review`. The writer of every
+delivery reads what earlier reviews learned of the repository, when there is any. A kind the profile
 does not list is `unsupported`, and the run stops rather than improvises.
 
 **The whole route runs only on the person's words.** `run` is closed to the model's
