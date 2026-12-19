@@ -195,6 +195,23 @@ LEGACY_FIELDS = {
 LEGACY_TRACKER_TYPES = {"generico": "generic"}
 
 
+# The answers a thread of an outside review can get, and the ones after which the thread
+# may be closed by whoever answered. `needs_person` is never among them: a thread that
+# waits for a person stays open for the person.
+THREAD_OUTCOMES = ("fixed", "refuted", "deferred", "needs_person")
+CLOSABLE_OUTCOMES = ("fixed", "refuted", "deferred")
+# What a fresh installation closes: only what a commit answers. Closing a refutation or
+# a deferral on the reviewer's behalf is an installation's choice, `forge.close_on`.
+DEFAULT_CLOSE_ON = ("fixed",)
+# How a reviewer's own words are read into a severity, when nothing was configured: the
+# plain English words. A team's reviewer that writes another language, or a mark of its
+# own, is `forge.severity_marks`.
+DEFAULT_SEVERITY_MARKS = {
+    "blocking": ("blocking", "blocker"),
+    "important": ("important", "major"),
+    "suggestion": ("suggestion", "nit", "minor"),
+}
+
 # What a fresh installation protects before anyone names a branch. An installation
 # overrides it with `forge.protected_branches`.
 DEFAULT_PROTECTED_BRANCHES = ("homolog", "main", "master", "prod", "develop")
@@ -226,6 +243,32 @@ class Forge:
     # through — never while a review or a delivery runs. An installation fact, never
     # the method's: the prumo itself still approves at most.
     delegated_merge: bool = False
+    # A FILE that holds the forge's token, for an installation that keeps it on disk and
+    # not in the environment. A path, never a value; read when a call is made, never
+    # printed. The environment variable, when present, wins.
+    token_file: pathlib.Path | None = None
+    # After which answers the thread is closed by whoever published the answer.
+    close_on: tuple[str, ...] = DEFAULT_CLOSE_ON
+    # Whether the owner of this installation lets the agent push a round of answers,
+    # post its replies, close its threads and ask for the review again — `resolve.py
+    # publish`. Off by default: each of those is a person's act. Never approval, never
+    # merge, never a protected branch, never while a review or a delivery runs.
+    delegated_answers: bool = False
+    # The reviewer's own ways of saying "this can wait", as this team's reviewers write
+    # them. None by default: the method knows no team's phrases.
+    deferral_phrases: tuple[str, ...] = ()
+    # severity -> the marks a reviewer writes for it, read at the head of a thread.
+    severity_marks: tuple[tuple[str, tuple[str, ...]], ...] = tuple(DEFAULT_SEVERITY_MARKS.items())
+
+    def token(self) -> str | None:
+        """The token's VALUE, for the one module that calls the forge. Never printed,
+        never written: a caller that logs it has broken the only rule this has."""
+        name = self.token_in_environment()
+        if name:
+            return os.environ[name].strip() or None
+        if self.token_file and self.token_file.is_file():
+            return self.token_file.read_text(encoding="utf-8").strip() or None
+        return None
 
     def proposal_ref(self, n) -> str:
         return self._ref.format(n=n)
@@ -568,13 +611,54 @@ def build(data: dict, source: pathlib.Path | None = None) -> Config:
             "`forge.delegated_merge` is true or false — whether the person who owns this "
             "installation lets the agent merge a proposal. Leave it out for false: "
             "merging stays a person's act.")
+    token_file = pf.get("token_file")
+    if token_file is not None:
+        if not isinstance(token_file, str) or not token_file.strip():
+            raise InvalidConfiguration("`forge.token_file` is the PATH of a file that holds the token")
+        if looks_like_a_secret(token_file):
+            raise InvalidConfiguration(
+                "`forge.token_file` takes the PATH of a file, never a token: "
+                f"`{token_file[:7]}…` looks like a secret.")
+        token_file = _resolve_path(token_file, base)
+    close_on = pf.get("close_on", DEFAULT_CLOSE_ON)
+    if isinstance(close_on, str):
+        close_on = [close_on]
+    if not isinstance(close_on, (list, tuple)) or any(c not in CLOSABLE_OUTCOMES for c in close_on):
+        raise InvalidConfiguration(
+            "`forge.close_on` lists the answers after which a thread is closed — any of: "
+            + ", ".join(CLOSABLE_OUTCOMES) + ". `needs_person` never closes: the thread "
+            "waits for the person.")
+    delegated_answers = pf.get("delegated_answers", False)
+    if not isinstance(delegated_answers, bool):
+        raise InvalidConfiguration(
+            "`forge.delegated_answers` is true or false — whether the person who owns this "
+            "installation lets the agent push a round of answers, post its replies and "
+            "close its threads. Leave it out for false: each is a person's act.")
+    phrases = pf.get("deferral_phrases") or []
+    if isinstance(phrases, str):
+        phrases = [phrases]
+    if not isinstance(phrases, (list, tuple)) or not all(isinstance(x, str) and x.strip() for x in phrases):
+        raise InvalidConfiguration(
+            "`forge.deferral_phrases` is a list of phrases — how this team's reviewers "
+            "say that a point can wait")
+    marks = pf.get("severity_marks", DEFAULT_SEVERITY_MARKS)
+    if not isinstance(marks, dict) or not all(
+            isinstance(k, str) and isinstance(v, (list, tuple, str)) for k, v in marks.items()):
+        raise InvalidConfiguration(
+            "`forge.severity_marks` maps a severity to the marks a reviewer writes for "
+            "it, e.g. `blocking: [\"[blocking]\"]`")
+    marks = tuple((k, tuple([v] if isinstance(v, str) else v)) for k, v in marks.items())
     forge = Forge(type=forge_type, proposal=pf["proposal"],
                   proposal_plural=pf["proposal_plural"], article=pf["article"],
                   prefix=pf["prefix"], _ref=pf["ref"], tokens=tuple(tokens),
                   cli=pf["cli"] or "", approve=bool(pf["approve"]),
                   connection=connection,
                   protected_branches=tuple(b.strip() for b in protected),
-                  delegated_merge=delegated_merge)
+                  delegated_merge=delegated_merge,
+                  token_file=token_file, close_on=tuple(close_on),
+                  delegated_answers=delegated_answers,
+                  deferral_phrases=tuple(x.strip() for x in phrases),
+                  severity_marks=marks)
 
     # --- tracker
     r = data.get("tracker") or {}

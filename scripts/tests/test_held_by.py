@@ -41,6 +41,23 @@ class HeldBy(unittest.TestCase):
         m.write_text(json.dumps({"package": "/pk/deliver-1", "worktree": "/w"}))
         self.assertIn("deliver.py release --package /pk/deliver-1", branch_guard.held_by([m]))
 
+    def test_a_delivery_whose_worktree_holds_uncommitted_work_is_never_told_to_release_it(self):
+        """The guard held a `git add` with no pathspec and named `release` beside it; the
+        release took the worktree, and the whole correction with it (2026-12-19)."""
+        work = self.project / "work"
+        work.mkdir()
+        subprocess.run(("git", "init", "-q", str(work)), check=True)
+        (work / "fix.py").write_text("the correction\n")
+        m = self.project / "x.json"
+        m.write_text(json.dumps({"package": "/pk/deliver-1", "worktree": str(work)}))
+        text = branch_guard.held_by([m])
+        self.assertNotIn("deliver.py release", text)
+        self.assertIn("1 uncommitted file(s)", text)
+        self.assertIn("git add -- <files>", text)
+        subprocess.run(("git", "-C", str(work), "-c", "user.name=t", "-c", "user.email=t@t", "add", "--", "fix.py"), check=True)
+        subprocess.run(("git", "-C", str(work), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"), check=True)
+        self.assertIn("deliver.py release --package /pk/deliver-1", branch_guard.held_by([m]))
+
     def test_an_unreadable_marker_adds_nothing(self):
         m = self.project / "broken.json"
         m.write_text("{not json")

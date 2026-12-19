@@ -18,9 +18,15 @@ Merging a proposal is a person's act too, unless the installation delegated it �
 delegated, the reason and 2 otherwise. A configuration that cannot be read is NOT a
 delegation: that answer fails closed.
 
+Publishing a round of answers to an outside review — the push, the replies, closing the
+threads — is a person's act as well, unless the installation delegated THAT:
+`forge.delegated_answers: true`. `--answers` answers it the same way, and fails closed
+the same way.
+
 Usage:
     branch_guard.py --pwd DIR --command "git push origin homolog"
     branch_guard.py --pwd DIR --command "<merge command>" --merge
+    branch_guard.py --pwd DIR --command "<publish command>" --answers
 """
 from __future__ import annotations
 
@@ -208,6 +214,16 @@ def merge_delegated() -> bool:
         return False
 
 
+def answers_delegated() -> bool:
+    """Whether this installation handed the publishing of a round of answers to the
+    agent. Unreadable → no."""
+    try:
+        from common import cfg
+        return cfg().forge.delegated_answers is True
+    except Exception:
+        return False
+
+
 # --- while deliveries run ---------------------------------------------------------------
 #
 # One marker per delivery (`deliver.py mark`). A write or a git command is judged by the
@@ -304,6 +320,19 @@ def judge_delivery_git(tokens: list[str], cwd: pathlib.Path, deliveries: list[di
     return None
 
 
+def uncommitted_in(worktree: str | None) -> int:
+    """How many files a delivery's worktree holds outside any commit; 0 when it cannot
+    be read."""
+    if not worktree or not pathlib.Path(worktree).is_dir():
+        return 0
+    try:
+        r = subprocess.run(("git", "-C", worktree, "status", "--porcelain"),
+                           capture_output=True, text=True, timeout=10)
+    except Exception:
+        return 0
+    return len([line for line in r.stdout.splitlines() if line.strip()]) if r.returncode == 0 else 0
+
+
 def held_by(markers: list[pathlib.Path]) -> str:
     """Which marker holds the guard, from which package, how old, and how it is let go.
 
@@ -321,6 +350,12 @@ def held_by(markers: list[pathlib.Path]) -> str:
         package = data.get("package") or "?"
         release = ("review.py release" if f.name == ".task-review-ativo"
                    else f"deliver.py release --package {package}")
+        # A delivery held before its commit has its whole work in the worktree: naming
+        # `release` there is naming the command that discards it (2026-12-19).
+        loose = uncommitted_in(data.get("worktree")) if f.name != ".task-review-ativo" else 0
+        if loose:
+            parts.append(t("guard.held_by_dirty", marker=f, package=package, minutes=minutes, n=loose))
+            continue
         parts.append(t("guard.held_by", marker=f, package=package, minutes=minutes, release=release))
     return (" — " + "; ".join(parts)) if parts else ""
 
@@ -373,6 +408,8 @@ def main() -> int:
                    help="print yes/no: does the command's git run under paths.repositories?")
     p.add_argument("--merge", action="store_true",
                    help="the command merges a proposal: exit 0 only when the installation delegated it")
+    p.add_argument("--answers", action="store_true",
+                   help="the command publishes a round of answers: exit 0 only when the installation delegated it")
     p.add_argument("--delivery", metavar="MARKERS_DIR",
                    help="judge the call against the deliveries running now; prints the reason")
     p.add_argument("--held-by", metavar="MARKER",
@@ -393,6 +430,11 @@ def main() -> int:
         if merge_delegated():
             return 0
         print(t("guard.merge_not_delegated"))
+        return 2
+    if a.answers:
+        if answers_delegated():
+            return 0
+        print(t("guard.answers_not_delegated"))
         return 2
     if a.inside_repositories:
         print("yes" if inside_repositories(a.command, a.pwd) else "no")

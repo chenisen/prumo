@@ -94,6 +94,8 @@ owner:
   source_assistant: a própria IA
 deliver:
   blocked:
+    resolution_deferred_written: 'adiada pela revisão e escrita sem nomear, com endereço, a thread corrigida de que é irmã — {threads}'
+    resolution_not_a_sibling: 'o leitor mostrou que não são o mesmo defeito no mesmo caminho — {threads}'
     writer_blocked: 'o escritor parou — {reason}'
     tasks_pending: 'tarefas não entregues: {tasks}'
     base_not_measured: 'a branch tem vermelhos e a base não pôde ser medida — {reason}'
@@ -123,6 +125,14 @@ deliver:
     suite_not_run: 'a suíte não rodou: {reason}'
     test_not_red_on_base: 'nada ficou vermelho na base sob `{test}` — o teste passa sem a mudança'
   cli:
+    threads_or_proposal: '--threads e --proposal são as mesmas threads duas vezes: passe um só'
+    threads_none_to_answer: '{path} não tem thread a responder — só os resumos do revisor'
+    proposal_no_threads: '{proposal} não tem thread aberta: nada a responder'
+    help_proposal: 'a proposta cujas threads abertas são lidas do forge e respondidas, na --branch'
+    release_dirty: 'não liberado: {n} arquivo(s) fora de commit em {path}. Commitar: git add -- {files}. Descartar: release --package {package} --force'
+    release_not_yet: 'a worktree {path} tem {n} arquivo(s) fora de commit: NÃO a libere — a próxima tentativa escreve ali'
+    help_release_force: 'remove a worktree mesmo com trabalho fora de commit — esse trabalho se perde'
+    then_publish: 'Depois, com a palavra da pessoa: resolve.py publish --package {path} --dry-run — e de novo sem --dry-run'
     no_worktree: 'o perfil `{repo}` dispensa a worktree — esta entrega é cortada no próprio checkout'
     evidence_needs_delivered: '{path} não tem registro entregue — evidência ilustra uma entrega já feita'
     evidence_is_the_tests: 'o perfil não declara `delivery.evidence` — os testes acima são a evidência'
@@ -190,6 +200,7 @@ deliver:
     person: pessoa
     profile: dono do perfil
   report:
+    thread_sibling_of: 'adiada pela revisão; escrita como o mesmo defeito de {thread}'
     evidence: EVIDÊNCIA
     commits: COMMITS
     shown: MOSTRADO
@@ -242,6 +253,7 @@ deliver:
   unsupported:
     kind: 'kind `{kind}` não está no perfil — ele aceita: {kinds}'
   warning:
+    lint_files_not_run: 'o lint sobre os arquivos tocados está declarado e NÃO rodou: {reason}'
     whole_suite_not_run: 'suíte inteira não rodou aqui: incidente é conferido pelos testes que tocou. O resto é da pipeline da proposta'
     whole_suite_is_the_pipeline_s: 'suíte inteira não rodou aqui: rodada de respostas é conferida pelos testes tocados. O resto é da pipeline da proposta'
     budget_exceeded: 'acima do orçamento, declarado e sem travar: {files} arquivos e {lines} linhas; o perfil define {max_files} e {max_lines}'
@@ -389,7 +401,23 @@ preflight:
   warn_no_token: 'sem token d{proposal_with_article} no ambiente: a publicação fica manual'
   warn_owner_presumed: 'ninguém assina no ambiente nem no prumo.yml: presumido {name}, de {source}'
   warning: 'aviso: {text}'
+forge:
+  not_implemented: 'responder no forge não está implementado para o provedor `{type}` — por enquanto: {known}. Leia as threads à mão para um arquivo e passe `--threads`'
+  no_token: 'sem token do forge: nenhuma de {tokens} está no ambiente e `{file}` não guarda nenhum. Declare `forge.token_file` no prumo.yml, ou exporte a variável'
+  no_remote: 'o `origin` de {repo} não nomeia um host e um projeto'
+  unreachable: 'não foi possível alcançar o forge: {reason}'
+  denied: 'o forge recusou {what} (HTTP {status}: {detail}). O token expirou ou não tem o escopo que este ato pede — isto NÃO é uma proposta sem threads'
+  failed: 'o forge falhou ao {what} (HTTP {status}: {detail})'
+  rerequest_not_taken: 'a revisão foi pedida de novo a {reviewer}, e o forge ainda a informa como {state}'
+  act:
+    read_threads: 'ler as threads'
+    read_proposal: 'ler a proposta'
+    reply: 'responder numa thread'
+    close: 'fechar uma thread'
+    rerequest: 'pedir a revisão de novo'
 guard:
+  answers_not_delegated: 'publicar uma rodada de respostas — o push, as respostas, fechar as threads — é ato de uma pessoa, a menos que o dono desta instalação o tenha delegado com `forge.delegated_answers: true` no prumo.yml'
+  held_by_dirty: 'segurado por {marker}, de {package}, há {minutes} min. A worktree dele tem {n} arquivo(s) fora de commit: commite-os pelo nome (`git add -- <arquivos>`) — liberar os descartaria'
   held_by: 'segurado por {marker}, de {package}, há {minutes} min. Se essa execução acabou, `{release}` o libera'
   push_protected: 'push para `{branch}` em {repo} — nada do prumo sobe direto numa branch protegida; entregue uma proposta'
   write_protected: '`git {action}` em `{branch}` em {repo} — nada do prumo escreve direto numa branch protegida'
@@ -609,6 +637,72 @@ report:
   verdict_routes: '{n} rota(s) aberta(s) contra a entrega, listadas na seção 2.'
   verdict_title: Veredito
   where: Onde
+resolve:
+  help:
+    threads: 'lê do forge as threads abertas de uma proposta para o arquivo que a rodada recebe'
+    publish: 'depois de uma rodada que ficou de pé: push, responder, fechar, pedir a revisão de novo, reler'
+    proposal: 'o número da proposta, quando a rodada foi preparada com --threads'
+    follow_up: 'o link do item de acompanhamento de uma thread adiada; repita por thread'
+    dry_run: 'imprime cada ato com o texto; não chama o forge, não dá push'
+  threads:
+    none: '{proposal} não tem thread aberta'
+    read: '{proposal}: {n} thread(s) aberta(s) a responder, {summaries} resumo(s) do revisor'
+    set_aside: 'adiada pela revisão'
+    from_summary: 'só no resumo {summary}'
+    summary: 'resumo — não é respondido, fecha no fim'
+    then: "Leia a lista — uma thread tirada de um resumo pode repetir uma inline; tire-a do arquivo.\nDepois: deliver.py prepare --repo {repo} --item <id> --item-file <item> --branch <branch> --threads {path}"
+  push_failed: 'o push de `{branch}` falhou: {reason}'
+  reply:
+    set_aside_written: 'Este ponto tinha sido marcado para depois. Entrou nesta rodada por ser o mesmo defeito, no mesmo caminho de código, do ponto em {where}.'
+    commit: 'Commit `{sha}`.'
+    follow_up: 'Acompanhamento: {link}'
+  not_standing: 'nada a publicar: esta não é uma rodada de respostas que ficou de pé (estado: {state}). Rodada segurada não publica nada'
+  no_proposal: 'qual proposta? A rodada foi preparada a partir de um arquivo: passe --proposal N'
+  empty_reply: 'não há resposta escrita para {threads}: nada é publicado numa rodada com thread muda'
+  no_reference: 'o arquivo de threads não traz a referência do forge para {threads}: leia as threads com `resolve.py threads`, ou publique estas à mão'
+  follow_up_unknown: '`--follow-up {pair}` não nomeia thread desta rodada, ou veio sem link — escreva T2=<link>'
+  open:
+    needs_person: 'espera uma pessoa — nunca é fechada aqui'
+    not_closed_here: 'esta instalação não fecha thread respondida como `{outcome}` (`forge.close_on`)'
+    no_follow_up: 'adiada e ainda sem item de acompanhamento — abra o item e rode de novo com --follow-up {thread}=<link>'
+    summary_carries: 'carrega um ponto que fica aberto'
+    not_of_this_round: 'não é desta rodada — aberta depois que as threads foram lidas'
+  tree_dirty: 'não publicado: {path} tem {n} arquivo(s) fora de commit ({files}). O que sobe é o que foi julgado'
+  head_moved: 'não publicado: `{branch}` está em {found}, e a rodada julgada terminou em {judged}'
+  dry:
+    title: 'O que publicar esta rodada em {proposal} faz, em ordem:'
+    push: 'push de `{branch}` em {sha}'
+    no_push: 'sem push: a rodada não escreveu nada'
+    reply: 'responder em {thread} ({outcome})'
+    close: 'e fechar'
+    close_summary: 'fechar o resumo do revisor {summary}, sem resposta'
+    keep_summary: 'deixar aberto o resumo do revisor {summary}'
+    rerequest: 'pedir a revisão de novo a cada revisor que já tinha revisado'
+    no_rerequest: 'sem pedir revisão de novo: nada foi corrigido, refutado nem adiado'
+    read_back: 'reler a proposta: threads abertas, estado de merge, pipeline, revisores'
+    nothing_done: 'Nada foi feito: isto é o ensaio.'
+  stays_open: '{thread} fica aberta: {why}'
+  state:
+    title: 'A proposta, relida:'
+    head: 'head {sha} — {same}'
+    same: 'o commit desta rodada'
+    other: 'NÃO é o commit desta rodada ({sha})'
+    merge: 'estado de merge: {status} · pipeline: {pipeline}'
+    reviewer: 'revisor {reviewer}: {state}'
+    open: 'threads abertas: {n}'
+  not_delegated: 'publicar é ato de uma pessoa nesta instalação (`forge.delegated_answers` não é true). Leia com: resolve.py publish --package {package} --dry-run — e publique à mão'
+  run_in_progress: 'não se publica enquanto uma revisão ou esta rodada roda — {marker}'
+  did:
+    pushed: 'push de `{branch}` em {sha}'
+    replied: 'respondida {thread} ({outcome})'
+    closed: 'fechada {thread}'
+    closed_summary: 'fechado o resumo do revisor {summary}'
+    rerequested: 'revisão pedida de novo a: {reviewers}'
+    nobody_to_ask: 'nenhum revisor tinha revisado ainda: ninguém a quem pedir de novo'
+  stopped: 'PAROU: {reason}'
+  stopped_done: 'Os {n} ato(s) acima foram feitos e estão registrados.'
+  stopped_nothing: 'Nada tinha sido feito.'
+  stopped_again: 'Sanada a causa, rode de novo — continua de onde parou: resolve.py publish --package {package}'
 resolver:
   base_given: nomeada para esta revisão (--base)
   base: base

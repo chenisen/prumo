@@ -32,17 +32,27 @@ Start from the thread, not from the diff.
   thread names? If you can state the input by which the reviewer is right,
   `not_answered`, with the address. If the code shows the thread does not hold,
   `answered`.
+- **A thread the review had set aside, written as the same defect as another.** The
+  request says which thread it was written beside. Read both threads, then the code:
+  are they the same KIND of defect — the same wrong result, by the same cause — on the
+  same path of code? `sibling: "holds"` when they are. `does_not_hold` when the second
+  is another defect that merely lives nearby — the same file, the same function, a
+  different cause — with the reason: that is a point written on the way to another, and
+  the review had said it could wait. `uncertain` when you cannot tell. The thread also
+  gets its `verdict`, like any fix.
 - **The regression.** For every line the round changed, find who calls it and who reads
   what it writes. A consumer no thread names must behave as it did before the round.
 
 ## What holds, and what does not
 
-The round is held by exactly two answers, each with an address:
+The round is held by exactly three answers, each with an address or a reason:
 
 - a thread `not_answered` — you can name the path, with `file:line`, by which what the
   reviewer pointed at still happens;
 - a regression — you can name the consumer, with `file:line`, that worked before the
-  round and behaves otherwise now.
+  round and behaves otherwise now;
+- a `sibling` that `does_not_hold` — a point the review set aside, written as if it
+  were the defect of another thread, and it is not.
 
 **Nothing else holds a round of answers.** A test that could pin more, a cleaner way to
 write it, a defect no thread raised and the round did not cause: each is a line in
@@ -60,7 +70,8 @@ JSON only:
 {
   "threads": [
     {"id": "<the thread's id>", "verdict": "answered" | "not_answered" | "uncertain",
-     "reason": "<one sentence>", "where": "<file:line you read it at>" | null}
+     "reason": "<one sentence>", "where": "<file:line you read it at>" | null,
+     "sibling": "holds" | "does_not_hold" | "uncertain" | null}
   ],
   "regressions": [{"what": "<what worked and no longer does>", "where": "<file:line>"}],
   "follow_ups": [{"what": "<seen, and no reason to hold the round>", "where": "<file:line>" | null}]

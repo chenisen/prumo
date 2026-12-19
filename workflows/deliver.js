@@ -293,6 +293,9 @@ const RESOLUTION_SCHEMA = {
             properties: { what: { type: 'string' }, where: { type: ['string', 'null'] } },
           },
           question: { type: ['string', 'null'] },
+          // A thread the review set aside, written all the same: the thread of this round
+          // — not set aside, answered `fixed` — whose defect it shares, on the same path.
+          sibling_of: { type: ['string', 'null'] },
           reply: { type: 'string' },
         },
       },
@@ -323,6 +326,9 @@ const RESOLUTION_READING_SCHEMA = {
           verdict: { enum: ['answered', 'not_answered', 'uncertain'] },
           reason: { type: 'string' },
           where: { type: ['string', 'null'] },
+          // Only for a thread written as the sibling of another: is it the same kind of
+          // defect, on the same path of code?
+          sibling: { enum: ['holds', 'does_not_hold', 'uncertain', null] },
         },
       },
     },
@@ -428,6 +434,11 @@ const shell = [
     ? `You have a shell, and you use it. Run the tests you touch with exactly this command, the test files in place of {tests}: ${commands.tests}`
     : 'The profile declares no command that runs named test files: run no test, and say so in `skipped`.',
   commands.lint ? `Before you return, run the lint once: ${commands.lint}` : '',
+  commands.lint_files
+    ? 'Before you return, run this over every file you touched, the paths in place of {files}, ' +
+      `and READ what it prints: ${commands.lint_files} — an output thrown away, or a command ` +
+      'that did not run, checked nothing; say so in `skipped`. The script runs it again.'
+    : '',
   'Read a result in the OUTPUT, never in the exit code — a wrapped executor swallows it.' +
   (commands.red_name_pattern ? ` A red test is a line matching ${JSON.stringify(commands.red_name_pattern)}.` : '') +
   (commands.failure_pattern ? ` A failed run matches ${JSON.stringify(commands.failure_pattern)}.` : ''),
@@ -715,9 +726,18 @@ async function resolveThreads(previous = null) {
     embed('threads.json', 'The open threads of the review, one entry each — every `id` gets exactly one answer'),
     `This branch is the one that review read; its head when the round began is ${base.sha ?? '?'}` +
     (input.item_base ? `, and the item began at ${input.item_base}.` : '.'),
-    'Answer every thread: `fixed`, `refuted`, `deferred` or `needs_person`. A thread marked ' +
-    '`deferred: true` by the review is NOT written. For each fix: the test first, red; the fix, ' +
-    'green; then the same defect searched for beside it.',
+    inlined['review-summary.md']
+      ? embed('review-summary.md', 'The reviewer\'s own summary of the review — context, NOT a ' +
+          'thread: it gets no answer. A point made only there, that no thread carries, goes in `follow_ups`')
+      : '',
+    'Answer every thread: `fixed`, `refuted`, `deferred` or `needs_person`. For each fix: the ' +
+    'test first, red; the fix, green; then the same defect searched for beside it.',
+    'A thread marked `deferred: true` by the review is NOT written — with ONE exception: it is ' +
+    'the same kind of defect, on the same path of code, as a thread of this round that the ' +
+    'review did NOT set aside and that you answer `fixed`. Leaving it would close the address ' +
+    'and keep the sibling. Then it is `fixed` too, with `sibling_of` naming that thread, its ' +
+    '`address` where the two meet, a test of its own, and a `reply` that says the point had ' +
+    'been set aside and why it went in. Anything less is `deferred`.',
     ...shell,
     '`commit_message` in your return: what the round does, in the voice of this repository\'s ' +
     'recent commit subjects and its conventions — without the item\'s id, which the format adds.',
@@ -759,11 +779,16 @@ async function rereadThreads(resolved) {
     `read it first. Files changed: ${resolved.files.join(', ') || 'none'}.`,
     'When that file is not there, read the files listed and say so in a `reason`.',
     'The answer each of these threads got — and nothing of the reasoning behind it:\n' +
-    claimed.map((x) => `- ${x.id}: ${x.outcome}`).join('\n'),
+    claimed.map((x) => `- ${x.id}: ${x.outcome}` + (x.outcome === 'fixed' && x.sibling_of
+      ? ` — set aside by the review, written as the same defect as ${x.sibling_of}` : '')).join('\n'),
     'For each: `answered`, `not_answered` with the address of the path by which the defect ' +
     'survives — a sibling the fix did not reach is such a path — or `uncertain`. Then anything ' +
     'that worked before this round and no longer does, in `regressions`, each with its address. ' +
     'Whatever else you see is a follow-up.',
+    'For a thread written as the same defect as another, also `sibling`: `holds` when the two ' +
+    'are the same kind of defect on the same path of code — read both threads, then the code — ' +
+    '`does_not_hold` with the reason when they are not, `uncertain` when you cannot tell. For ' +
+    'every other thread `sibling` is null.',
   ].join('\n'), { label: 'resolution-reader', phase: 'Reread', schema: RESOLUTION_READING_SCHEMA })
   log(reading
     ? `reader: ${reading.threads.filter((x) => x.verdict === 'not_answered').length} not answered · ` +

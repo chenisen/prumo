@@ -55,9 +55,10 @@ class ProtectedBranches(unittest.TestCase):
         common.cfg.cache_clear()
         self.tmp.cleanup()
 
-    def config(self, protected, delegated=None):
+    def config(self, protected, delegated=None, answers=None):
         extra = f"  protected_branches: {json.dumps(protected)}\n" if protected is not None else ""
         extra += f"  delegated_merge: {json.dumps(delegated)}\n" if delegated is not None else ""
+        extra += f"  delegated_answers: {json.dumps(answers)}\n" if answers is not None else ""
         (self.root / "prumo.yml").write_text(textwrap.dedent('''\
             prumo: 1
             language: en
@@ -207,6 +208,44 @@ class ProtectedBranches(unittest.TestCase):
         with self.assertRaises(InvalidConfiguration):
             common.cfg()
         self.assertEqual(self.merges(), [2, 2, 2])
+
+    # ---- publishing a round of answers: a person's act, unless the installation delegated THAT
+    PUBLISH = "python3 /plugin/scripts/resolve.py publish --package /pk/round-1"
+
+    def publishes(self, command=None):
+        return run_hook(self.root, "Bash", command=command or self.PUBLISH)
+
+    def test_publishing_is_blocked_when_the_installation_did_not_delegate_it(self):
+        self.assertFalse(common.cfg().forge.delegated_answers)
+        self.assertEqual(self.publishes(), 2)
+        r = subprocess.run([sys.executable, branch_guard.__file__, "--pwd", str(self.root),
+                            "--command", self.PUBLISH, "--answers"], capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout.strip()), (2, t("guard.answers_not_delegated")))
+
+    def test_the_dry_run_calls_no_forge_and_always_passes(self):
+        self.assertEqual(self.publishes(self.PUBLISH + " --dry-run"), 0)
+        self.assertEqual(self.publishes("python3 resolve.py threads --repo x --proposal 7"), 0, "reading asks no leave")
+
+    def test_delegated_publishing_passes_and_delegating_a_merge_is_not_delegating_this(self):
+        self.config(None, answers=True)
+        self.assertEqual(self.publishes(), 0)
+        self.assertEqual(self.merges(), [2, 2, 2], "handing the answers over hands no merge over")
+        self.config(None, delegated=True)
+        self.assertEqual(self.publishes(), 2)
+
+    def test_delegated_publishing_is_blocked_while_a_review_runs(self):
+        self.config(None, answers=True)
+        (self.root / ".claude").mkdir(exist_ok=True)
+        review = self.root / ".claude" / ".task-review-ativo"
+        review.write_text("{}", encoding="utf-8")
+        self.assertEqual(self.publishes(), 2)
+        self.assertEqual(self.publishes(self.PUBLISH + " --dry-run"), 0)
+        review.unlink()
+        self.assertEqual(self.publishes(), 0)
+
+    def test_a_configuration_that_fails_does_not_delegate_the_answers(self):
+        self.config(None, answers="yes")
+        self.assertEqual(self.publishes(), 2)
 
 
 if __name__ == "__main__":

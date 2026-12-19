@@ -90,6 +90,8 @@ owner:
   source_assistant: the assistant itself
 deliver:
   blocked:
+    resolution_deferred_written: 'set aside by the review and written with no fixed sibling named at an address — {threads}'
+    resolution_not_a_sibling: 'the reader showed these are not the same defect on the same path — {threads}'
     writer_blocked: 'the writer stopped — {reason}'
     tasks_pending: 'tasks not delivered: {tasks}'
     base_not_measured: 'the branch has reds and the base could not be measured — {reason}'
@@ -119,6 +121,14 @@ deliver:
     suite_not_run: 'the suite did not run: {reason}'
     test_not_red_on_base: 'nothing went red on the base under `{test}` — the test passes without the change'
   cli:
+    threads_or_proposal: '--threads and --proposal are the same threads twice: give one'
+    threads_none_to_answer: '{path} holds no thread to answer — only the reviewer''s summaries'
+    proposal_no_threads: '{proposal} has no open thread: nothing to answer'
+    help_proposal: 'the proposal whose open threads are read from the forge and answered, on --branch'
+    release_dirty: 'not released: {n} uncommitted file(s) in {path}. Commit: git add -- {files}. Discard: release --package {package} --force'
+    release_not_yet: 'the worktree {path} holds {n} uncommitted file(s): do NOT release it — the next attempt writes there'
+    help_release_force: 'remove the worktree even with uncommitted work in it — that work is lost'
+    then_publish: 'Then, with the person''s word: resolve.py publish --package {path} --dry-run — and again without --dry-run'
     no_worktree: 'profile `{repo}` opts out of the worktree — this delivery is cut in the checkout itself'
     evidence_needs_delivered: '{path} holds no delivered record — evidence illustrates a delivery that is done'
     evidence_is_the_tests: 'the profile declares no `delivery.evidence` — the tests above are the evidence'
@@ -186,6 +196,7 @@ deliver:
     person: person
     profile: profile owner
   report:
+    thread_sibling_of: 'set aside by the review; written as the same defect as {thread}'
     evidence: EVIDENCE
     commits: COMMITS
     shown: SHOWN
@@ -238,6 +249,7 @@ deliver:
   unsupported:
     kind: 'kind `{kind}` is not in the profile — it accepts: {kinds}'
   warning:
+    lint_files_not_run: 'the lint over the touched files is declared and did NOT run: {reason}'
     whole_suite_not_run: 'whole suite not run here: an incident is checked by the tests it touched. The rest is the proposal''s pipeline'
     whole_suite_is_the_pipeline_s: 'whole suite not run here: a round of answers is checked by the tests it touched. The rest is the proposal''s pipeline'
     budget_exceeded: 'over the budget, declared and not a stop: {files} files and {lines} lines; the profile sets {max_files} and {max_lines}'
@@ -389,7 +401,23 @@ preflight:
   warn_no_token: 'no token for {proposal} in the environment: publishing stays manual'
   warn_owner_presumed: 'nobody signs in the environment or in prumo.yml: presumed {name}, from {source}'
   warning: 'warning: {text}'
+forge:
+  not_implemented: 'answering on the forge is not implemented for the provider `{type}` — so far: {known}. Read the threads by hand into a file and pass `--threads`'
+  no_token: 'no token for the forge: none of {tokens} is in the environment and `{file}` holds none. Declare `forge.token_file` in prumo.yml, or export the variable'
+  no_remote: 'the `origin` of {repo} does not name a host and a project'
+  unreachable: 'the forge could not be reached: {reason}'
+  denied: 'the forge refused to {what} (HTTP {status}: {detail}). The token is expired or lacks the scope this act needs — this is NOT a proposal with no threads'
+  failed: 'the forge failed to {what} (HTTP {status}: {detail})'
+  rerequest_not_taken: 'the review was asked again of {reviewer}, and the forge still reports it as {state}'
+  act:
+    read_threads: 'read the threads'
+    read_proposal: 'read the proposal'
+    reply: 'reply on a thread'
+    close: 'close a thread'
+    rerequest: 'ask for the review again'
 guard:
+  answers_not_delegated: 'publishing a round of answers — the push, the replies, closing the threads — is a person''s act, unless the owner of this installation delegated it with `forge.delegated_answers: true` in prumo.yml'
+  held_by_dirty: 'held by {marker}, of {package}, {minutes} min old. Its worktree holds {n} uncommitted file(s): commit them by name (`git add -- <files>`) — releasing it would discard them'
   held_by: 'held by {marker}, of {package}, {minutes} min old. If that run has ended, `{release}` lets it go'
   push_protected: 'pushing to `{branch}` in {repo} — nothing of the prumo lands directly on a protected branch; hand over a proposal'
   write_protected: '`git {action}` on `{branch}` in {repo} — nothing of the prumo writes directly on a protected branch'
@@ -609,6 +637,72 @@ report:
   verdict_routes: '{n} route(s) open against the delivery, listed in section 2.'
   verdict_title: Verdict
   where: Where
+resolve:
+  help:
+    threads: 'read a proposal''s open threads from the forge into the file a round takes'
+    publish: 'after a round that stands: push, reply, close, ask for the review again, read back'
+    proposal: 'the proposal''s number, when the round was prepared with --threads'
+    follow_up: 'the link of the follow-up item of a deferred thread; repeat per thread'
+    dry_run: 'print every act with its text; call no forge, push nothing'
+  threads:
+    none: '{proposal} has no open thread'
+    read: '{proposal}: {n} open thread(s) to answer, {summaries} summary(ies) of the reviewer'
+    set_aside: 'set aside by the review'
+    from_summary: 'only in summary {summary}'
+    summary: 'summary — not answered, closed at the end'
+    then: "Read the list — a thread taken from a summary may repeat an inline one; remove it from the file.\nThen: deliver.py prepare --repo {repo} --item <id> --item-file <item> --branch <branch> --threads {path}"
+  push_failed: 'the push of `{branch}` failed: {reason}'
+  reply:
+    set_aside_written: 'This point had been set aside for later. It went into this round because it is the same defect, on the same path of code, as the one at {where}.'
+    commit: 'Commit `{sha}`.'
+    follow_up: 'Follow-up: {link}'
+  not_standing: 'nothing to publish: this is not a round of answers that stood (state: {state}). A round that was held publishes nothing'
+  no_proposal: 'which proposal? The round was prepared from a file: pass --proposal N'
+  empty_reply: 'no reply was written for {threads}: nothing is posted for a round with a silent thread'
+  no_reference: 'the threads file carries no forge reference for {threads}: read the threads with `resolve.py threads`, or post these by hand'
+  follow_up_unknown: '`--follow-up {pair}` names no thread of this round, or no link — write it as T2=<link>'
+  open:
+    needs_person: 'it waits for a person — never closed here'
+    not_closed_here: 'this installation does not close a thread answered `{outcome}` (`forge.close_on`)'
+    no_follow_up: 'deferred with no follow-up item yet — open it and run again with --follow-up {thread}=<link>'
+    summary_carries: 'it carries a point that stays open'
+    not_of_this_round: 'not of this round — opened after the threads were read'
+  tree_dirty: 'not published: {path} holds {n} file(s) in no commit ({files}). What is pushed is what was judged'
+  head_moved: 'not published: `{branch}` is at {found}, and the round that was judged ended at {judged}'
+  dry:
+    title: 'What publishing this round to {proposal} does, in order:'
+    push: 'push `{branch}` at {sha}'
+    no_push: 'no push: the round wrote nothing'
+    reply: 'reply on {thread} ({outcome})'
+    close: 'then close it'
+    close_summary: 'close the reviewer''s summary {summary}, with no reply'
+    keep_summary: 'leave the reviewer''s summary {summary} open'
+    rerequest: 'ask again every reviewer who had already reviewed'
+    no_rerequest: 'no review asked again: nothing was fixed, refuted or deferred'
+    read_back: 'read the proposal back: open threads, merge state, pipeline, reviewers'
+    nothing_done: 'Nothing was done: this is the dry run.'
+  stays_open: '{thread} stays open: {why}'
+  state:
+    title: 'The proposal, read back:'
+    head: 'head {sha} — {same}'
+    same: 'the commit of this round'
+    other: 'NOT the commit of this round ({sha})'
+    merge: 'merge state: {status} · pipeline: {pipeline}'
+    reviewer: 'reviewer {reviewer}: {state}'
+    open: 'open threads: {n}'
+  not_delegated: 'publishing is a person''s act in this installation (`forge.delegated_answers` is not true). Read it with: resolve.py publish --package {package} --dry-run — and post by hand'
+  run_in_progress: 'not published while a review or this round runs — {marker}'
+  did:
+    pushed: 'pushed `{branch}` at {sha}'
+    replied: 'replied on {thread} ({outcome})'
+    closed: 'closed {thread}'
+    closed_summary: 'closed the reviewer''s summary {summary}'
+    rerequested: 'review asked again of: {reviewers}'
+    nobody_to_ask: 'no reviewer had reviewed yet: nobody to ask again'
+  stopped: 'STOPPED: {reason}'
+  stopped_done: 'The {n} act(s) above were done and are recorded.'
+  stopped_nothing: 'Nothing had been done.'
+  stopped_again: 'Once the cause is gone, run it again — it goes on from where it stopped: resolve.py publish --package {package}'
 resolver:
   base_given: named for this review (--base)
   base: base

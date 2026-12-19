@@ -3,7 +3,15 @@
 A review needs **one** connection, and it is not an API: `git`, reaching the remote the
 repository pushes to. The diff comes from the ref the server publishes — `refs/…/head`,
 per provider — and that ref is readable with the same access that clones the repository.
-Nothing in this repository calls a forge API.
+A review calls no forge API.
+
+One thing here does, since 4.6.0, and it is not a review: a **round of answers** to a
+review made on the proposal (`/prumo:resolve`) reads that proposal's open threads and,
+once the answers stand, posts them, closes threads and asks for the review again —
+`scripts/forge.py`, through the token named in `forge.tokens` or kept in
+`forge.token_file`. Publishing is a person's act unless the installation delegated it
+(`forge.delegated_answers`). The rest of this page is about reviewing, where the
+invariant below is untouched.
 
 Everything else on this page is about the **second** ledger: the proposal's own
 description, which is mandatory reading and lives behind an API. A connection is how the
@@ -17,7 +25,7 @@ description, which is mandatory reading and lives behind an API. A connection is
 review.py prepare … --item-file ITEM.md --proposal-file PROPOSAL.md
 ```
 
-No script here reaches a tracker or a forge. The reading is **declared by whoever did
+No script of a review reaches a tracker or a forge. The reading is **declared by whoever did
 it**, by handing the file over. So a connector does not remove the `--proposal-file`
 argument — it removes the *copying and pasting* that would otherwise produce it.
 

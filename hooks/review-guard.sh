@@ -9,6 +9,10 @@
 #
 #   * **merging a proposal is blocked**, unless the installation delegated it
 #     (`forge.delegated_merge: true`) — and then still blocked while a review runs. No skill of this workspace merges on its own.
+#   * **publishing a round of answers is blocked** — `resolve.py publish`, which pushes the
+#     branch, posts the replies and closes the threads of an outside review — unless the
+#     installation delegated it (`forge.delegated_answers: true`), and then still blocked
+#     while a review runs. Its dry run, which calls no forge, always passes.
 #   * **landing on a protected branch is blocked ALWAYS** — push, commit, rewrite — in any
 #     repository under `paths.repositories`; `scripts/branch_guard.py` judges it, with the
 #     list from `forge.protected_branches` (`homolog`, `main`, `master`, `prod`, `develop`
@@ -87,6 +91,15 @@ if [ -n "$cmd" ]; then
     SCRIPTS="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}/scripts"
     why=$(cd "${CLAUDE_PROJECT_DIR:-$PWD}" 2>/dev/null && python3 "$SCRIPTS/branch_guard.py" --pwd "$PWD" --command "$cmd" --merge 2>/dev/null)
     [ $? -eq 0 ] || block "${why:-merging a proposal}"
+  fi
+  # Publishing a round of answers: the same shape as a merge. The dry run calls no forge
+  # and pushes nothing, so it is not the act and is let through.
+  if printf '%s' "$cmd" | grep -Eq 'resolve\.py[[:space:]]+publish([[:space:]]|$)' \
+     && ! printf '%s' "$cmd" | grep -Eq -- '--dry-run'; then
+    fresh "$MARKER" && block "publishing a round of answers while a review runs$(review_held_by)"
+    SCRIPTS="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}/scripts"
+    why=$(cd "${CLAUDE_PROJECT_DIR:-$PWD}" 2>/dev/null && python3 "$SCRIPTS/branch_guard.py" --pwd "$PWD" --command "$cmd" --answers 2>/dev/null)
+    [ $? -eq 0 ] || block "${why:-publishing a round of answers}"
   fi
   # Nothing lands directly on a protected branch — push, commit or rewrite — in any
   # repository the prumo works on. The list and the scope come from prumo.yml; the

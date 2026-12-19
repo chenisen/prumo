@@ -831,8 +831,28 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "sibling": {
+                    "enum": [
+                      "holds",
+                      "does_not_hold",
+                      "uncertain",
+                      null
+                    ],
+                    "description": "what the reader said of `sibling_of`: the same kind of defect on the same path, or not"
                   }
                 }
+              },
+              "deferred_by_review": {
+                "type": "boolean",
+                "description": "the review itself set this point aside for later"
+              },
+              "sibling_of": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "for a thread the review set aside and the round fixed all the same: the thread — not set aside, fixed in this round — whose defect it shares, on the same path of code"
               }
             }
           }

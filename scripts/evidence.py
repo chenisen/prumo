@@ -46,6 +46,8 @@ def authorise(command: str, profile: dict) -> tuple[bool, str]:
     # The suite over named test files only — the red a behaviour change owes on the base
     # is read from the proving tests, not from the whole suite run once more.
     allowed.add(((profile.get("checks") or {}).get("suite") or {}).get("files_command"))
+    # The lint or the formatter over named files — what a delivery touched.
+    allowed.add(((profile.get("checks") or {}).get("lint") or {}).get("files_command"))
     # A delivery's mutation command is part of the same allowlist: declared in the
     # profile, run by the script, never composed.
     allowed.add(((profile.get("delivery") or {}).get("mutation") or {}).get("command"))
@@ -66,6 +68,15 @@ TESTS = "{tests}"
 
 def with_tests(command: str, tests: list[str]) -> str:
     return command.replace(TESTS, " ".join(shlex.quote(t) for t in tests))
+
+
+# The placeholder a lint's `files_command` uses for the files it checks. Filled the same
+# way: after the allowlist judged the template, each path quoted.
+FILES = "{files}"
+
+
+def with_files(command: str, files: list[str]) -> str:
+    return command.replace(FILES, " ".join(shlex.quote(f) for f in files))
 
 
 def mapped_workdir(profile: dict, workdir: pathlib.Path) -> str:

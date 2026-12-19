@@ -21,6 +21,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import unittest.mock
 from unittest import mock
 
 import jsonschema
@@ -235,7 +236,7 @@ class Fixture(unittest.TestCase):
         data = json.loads(json.dumps(PROFILE))
         for key, value in changes.items():
             section, _, name = key.partition("__")
-            target = data["checks"]["suite"] if section == "suite" else data["delivery"]
+            target = (data["checks"][section] if section in ("suite", "lint") else data["delivery"])
             if value is None:
                 target.pop(name, None)
             else:
@@ -963,6 +964,39 @@ class InAWorktree(Fixture):
         self.assertFalse((self.repo / "tests" / "test_guard.py").exists())
         self.assertFalse(deliver.markers())
 
+    def test_release_refuses_a_worktree_that_holds_work_in_no_commit(self):
+        """A round held before its commit was released on the guard's own suggestion and
+        the whole correction went with the worktree (2026-12-19)."""
+        package = self.prepare()
+        workdir = pathlib.Path(json.loads((package / "deliver-manifest.json")
+                                          .read_text(encoding="utf-8"))["workdir"])
+        (workdir / "tests" / "test_guard.py").write_text(PROVING_TEST, encoding="utf-8")
+        (workdir / "src" / "a.py").write_text(SOURCE + "# the fix\n", encoding="utf-8")
+        with self.assertRaises(common.UsageError) as stop:
+            deliver.release_worktree(package)
+        self.assertEqual(str(stop.exception), t(
+            "deliver.cli.release_dirty", path=workdir, n=2, files="src/a.py tests/test_guard.py",
+            package=package))
+        self.assertTrue((workdir / "tests" / "test_guard.py").exists(), "the work is still there")
+        with contextlib.redirect_stdout(io.StringIO()):
+            deliver.release_worktree(package, force=True)
+        self.assertFalse(workdir.exists(), "discarding is said out loud")
+
+    def test_a_held_delivery_is_not_told_to_release_its_worktree(self):
+        package = self.prepare()
+        out = io.StringIO()
+        tree = pathlib.Path(json.loads((package / "deliver-manifest.json").read_text(encoding="utf-8"))["workdir"])
+        (tree / "tests" / "test_guard.py").write_text(WEAK_TEST, encoding="utf-8")
+        measure, written = package / "m.json", package / "w.json"
+        measure.write_text(json.dumps(MEASURE), encoding="utf-8")
+        written.write_text(json.dumps({"files": MEASURE["files"], "skipped": []}), encoding="utf-8")
+        with contextlib.redirect_stdout(out):
+            code = deliver.conclude(argparse.Namespace(package=str(package), measure=str(measure),
+                                                       written=str(written), refutation=None))
+        self.assertEqual(code, 1)
+        self.assertNotIn(t("deliver.cli.release_hint", path=package), out.getvalue())
+        self.assertIn(t("deliver.cli.release_not_yet", path=tree, n=1), out.getvalue())
+
     def test_release_removes_the_worktree_and_keeps_the_branch(self):
         package = self.prepare()
         workdir = pathlib.Path(json.loads((package / "deliver-manifest.json")
@@ -1529,12 +1563,60 @@ def round_result(threads=ANSWERS, reading=READ, written=ROUND):
             "reading": reading}
 
 
-class ARoundOfAnswersGivesEveryThreadOneAnswer(Fixture):
-    """One week of 2026-12: the answers to an outside review were written by hand, at the
-    address each thread named, and pushed unread; a third of what that review raised next
-    was born in them. A round of answers takes the open threads, gives each ONE answer
-    from a closed set, is read once by someone who did not write it, and stops once: for
-    the person who pushes and replies."""
+LINT_FILES = "import sys, pathlib\nprint('checked ' + ' '.join(sys.argv[1:]))\nbad = [f for f in sys.argv[1:] if 'FORMAT_BAD' in pathlib.Path(f).read_text()]\nprint('FAIL ' + ', '.join(bad) if bad else 'PASS')\nsys.exit(1 if bad else 0)\n"
+# The same threads as the forge hands them: each with its own reference, and the
+# reviewer's summary among them — which the round does not answer.
+FORGE_THREADS = ([dict(x, ref=f"disc-{x['id']}", kind="thread", deferred=bool(x.get("deferred")))
+                  for x in THREADS[:2]]
+                 + [{"id": "S1", "kind": "summary", "ref": "disc-S1", "where": None, "author": "reviewer",
+                     "severity": None, "deferred": False, "text": "## Review\n\n1. ten must be refused"}]
+                 + [dict(x, ref=f"disc-{x['id']}", kind="thread", deferred=False) for x in THREADS[2:]])
+SIBLING = dict(id="T2", outcome="fixed", what="the limit is compared the same way", address="src/a.py:2",
+               test="test_guard_refuses", no_test_because=None, siblings=[], follow_up=None,
+               sibling_of="T1", reply="It was the same comparison; it went in with the first.")
+READ_SIBLING = dict(READ, threads=READ["threads"] + [
+    {"id": "T2", "verdict": "answered", "reason": "the same comparison", "where": "src/a.py:2", "sibling": "holds"}])
+
+
+class FakeForge:
+    """A forge that answers from memory and remembers what it was asked: no test of this
+    suite makes a call over a network."""
+
+    def __init__(self, threads=None, fail_on=None):
+        self.threads, self.fail_on, self.calls = threads if threads is not None else FORGE_THREADS, fail_on, []
+
+    def _act(self, *call):
+        if self.fail_on and call[:len(self.fail_on)] == self.fail_on:
+            import forge
+            raise forge.ForgeError("the forge refused (HTTP 403)")
+        self.calls.append(call)
+
+    def list_open_threads(self, proposal):
+        self._act("read", str(proposal))
+        return json.loads(json.dumps(self.threads))
+
+    def reply(self, proposal, ref, body):
+        self._act("reply", ref, body)
+
+    def resolve_thread(self, proposal, ref):
+        self._act("close", ref)
+
+    def rerequest_review(self, proposal):
+        self._act("rerequest", str(proposal))
+        return [{"reviewer": "the-reviewer", "state": "UNREVIEWED", "asked": True}]
+
+    def proposal_state(self, proposal):
+        self._act("state", str(proposal))
+        return {"head": "0" * 40, "merge_status": "mergeable", "pipeline": "running",
+                "reviewers": [{"reviewer": "the-reviewer", "state": "UNREVIEWED"}],
+                "open_threads": [{"ref": "disc-T3", "where": None, "author": "reviewer",
+                                  "says": "should eleven be refused as well?"},
+                                 {"ref": "disc-new", "where": "src/a.py:9", "author": "reviewer",
+                                  "says": "one more thing"}]}
+
+
+class RoundOfAnswers(Fixture):
+    """The branch a review read, its threads, and the way a round over them is prepared."""
 
     BRANCH = "reviewed"
 
@@ -1566,6 +1648,31 @@ class ARoundOfAnswersGivesEveryThreadOneAnswer(Fixture):
     def head(self, package):
         return subprocess.run(("git", "rev-parse", "HEAD"), cwd=self.tree_of(package),
                               capture_output=True, text=True).stdout.strip()
+
+    def from_the_proposal(self, fake=None, **over):
+        """A round prepared from the proposal itself, through a forge that is not there."""
+        import forge
+        fake = fake or FakeForge()
+        with unittest.mock.patch.object(forge, "client_for", return_value=fake):
+            package = self.round(threads=None, proposal="7", **over)
+        return package, fake
+
+    def installation(self, **forge_keys):
+        """The installation's `prumo.yml`, with more said under `forge`."""
+        import yaml
+        path = self.root / "prumo.yml"
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        data["forge"].update(forge_keys)
+        path.write_text(yaml.safe_dump(data), encoding="utf-8")
+        common.cfg.cache_clear()
+
+
+class ARoundOfAnswersGivesEveryThreadOneAnswer(RoundOfAnswers):
+    """One week of 2026-12: the answers to an outside review were written by hand, at the
+    address each thread named, and pushed unread; a third of what that review raised next
+    was born in them. A round of answers takes the open threads, gives each ONE answer
+    from a closed set, is read once by someone who did not write it, and stops once: for
+    the person who pushes and replies."""
 
     # --- the door
 
@@ -1785,6 +1892,157 @@ class ARoundOfAnswersGivesEveryThreadOneAnswer(Fixture):
         self.assertEqual(rec["proof"]["red_on_base"]["result"], "green")
         self.assertFalse(rec["resolution"]["threads"][0]["red_on_base"])
 
+    # --- read from the proposal
+
+    def test_prepared_from_the_proposal_it_reads_the_threads_itself_and_leaves_the_summary_out(self):
+        package, fake = self.from_the_proposal()
+        self.assertEqual(fake.calls, [("read", "7")])
+        man = json.loads((package / "deliver-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual((man["resolves"], man["proposal"]), (4, "7"), "the summary is not a thread to answer")
+        kept = json.loads((package / "threads.json").read_text(encoding="utf-8"))
+        self.assertEqual([x["id"] for x in kept], ["T1", "T2", "S1", "T3", "T4"])
+        handed = json.loads((package / "workflow-args.json").read_text(encoding="utf-8"))["inline"]
+        agents_read = json.loads(handed["threads.json"])
+        self.assertEqual([x["id"] for x in agents_read], ["T1", "T2", "T3", "T4"])
+        self.assertFalse(any("ref" in x for x in agents_read), "the forge's reference is the publication's")
+        self.assertEqual(handed["review-summary.md"], "## Review\n\n1. ten must be refused")
+
+    def test_a_round_over_it_is_judged_on_the_threads_it_answers_and_not_on_the_summary(self):
+        package, _ = self.from_the_proposal()
+        self.fix(package)
+        code, rec = self.conclude_result(package, round_result())
+        self.assertEqual((code, rec["state"]), (0, "delivered"), rec)
+        self.assertEqual([x["id"] for x in rec["resolution"]["threads"]], ["T1", "T2", "T3", "T4"])
+
+    def test_a_forge_that_refuses_is_an_impediment_and_never_a_proposal_with_no_threads(self):
+        import forge
+        with unittest.mock.patch.object(forge, "client_for", side_effect=forge.ForgeError("HTTP 403: scope")):
+            with self.assertRaises(common.UsageError) as stop, contextlib.redirect_stdout(io.StringIO()):
+                deliver.prepare(self.args(threads=None, proposal="7"))
+        self.assertIn("HTTP 403", str(stop.exception))
+        self.assertFalse(deliver.markers())
+
+    def test_a_proposal_with_nothing_open_or_only_a_summary_has_no_round(self):
+        import forge
+        for threads, reason in (([], t("deliver.cli.proposal_no_threads", proposal="MR !7")),
+                                ([FORGE_THREADS[2]], None)):
+            with unittest.mock.patch.object(forge, "client_for", return_value=FakeForge(threads)):
+                with self.assertRaises(common.UsageError) as stop, contextlib.redirect_stdout(io.StringIO()):
+                    deliver.prepare(self.args(threads=None, proposal="7"))
+            if reason:
+                self.assertEqual(str(stop.exception), reason)
+
+    def test_the_threads_come_by_one_door_a_file_or_the_proposal(self):
+        with self.assertRaises(common.UsageError) as stop, contextlib.redirect_stdout(io.StringIO()):
+            deliver.prepare(self.args(proposal="7"))
+        self.assertEqual(str(stop.exception), t("deliver.cli.threads_or_proposal"))
+
+    # --- what the review set aside
+
+    def test_a_thread_set_aside_is_written_when_it_is_the_sibling_of_one_the_round_fixes(self):
+        """The reviewer filed two points for later that were the blocker's own defect, on
+        its own path (2026-12-19). Leaving them for an item closes the address and keeps
+        the sibling."""
+        package = self.round()
+        self.fix(package)
+        code, rec = self.conclude_result(package, round_result(threads=answered(T2=SIBLING), reading=READ_SIBLING))
+        self.assertEqual((code, rec["state"]), (0, "delivered"), rec)
+        second = rec["resolution"]["threads"][1]
+        self.assertEqual((second["outcome"], second["deferred_by_review"], second["sibling_of"],
+                          second["reading"]["sibling"]), ("fixed", True, "T1", "holds"))
+        replies = {r["thread"]: r for r in json.loads((package / "replies.json").read_text(encoding="utf-8"))}
+        self.assertEqual((replies["T2"]["sibling_of"], replies["T1"]["sibling_of"]), ("T1", None))
+        self.assertIn(t("deliver.report.thread_sibling_of", thread="T1") + " · holds",
+                      (package / "report.md").read_text(encoding="utf-8"))
+
+    def test_written_with_no_fixed_sibling_named_it_holds_the_round(self):
+        for told in (dict(SIBLING, sibling_of=None),          # nobody named
+                     dict(SIBLING, sibling_of="T4"),          # T4 was refuted, not fixed
+                     dict(SIBLING, sibling_of="T2"),          # itself: set aside too
+                     dict(SIBLING, address=None)):            # named, and no place where the two meet
+            _, rec = self.held(round_result(threads=answered(T2=told), reading=READ_SIBLING))
+            self.assertEqual(rec["reason"], t("deliver.blocked.resolution_deferred_written", threads="T2"), told)
+            self.tearDown(); self.setUp()
+
+    def test_a_link_the_reader_showed_false_holds_the_round_and_a_doubt_does_not(self):
+        apart = dict(READ_SIBLING, threads=READ["threads"] + [
+            {"id": "T2", "verdict": "answered", "reason": "another cause, nearby", "where": "src/a.py:1",
+             "sibling": "does_not_hold"}])
+        _, rec = self.held(round_result(threads=answered(T2=SIBLING), reading=apart))
+        self.assertEqual(rec["reason"], t("deliver.blocked.resolution_not_a_sibling", threads="T2 ≠ T1"))
+        self.tearDown(); self.setUp()
+        unsure = json.loads(json.dumps(apart)); unsure["threads"][-1]["sibling"] = "uncertain"
+        package = self.round()
+        self.fix(package)
+        code, rec = self.conclude_result(package, round_result(threads=answered(T2=SIBLING), reading=unsure))
+        self.assertEqual((code, rec["state"]), (0, "delivered"), rec)
+
+    def test_a_sibling_named_for_a_thread_nobody_set_aside_is_not_kept(self):
+        package = self.round()
+        self.fix(package)
+        _, rec = self.conclude_result(package, round_result(threads=answered(T1=dict(sibling_of="T4"))))
+        self.assertIsNone(rec["resolution"]["threads"][0]["sibling_of"])
+        self.assertFalse(rec["resolution"]["threads"][0]["deferred_by_review"])
+
+    # --- the lint over what the round touched
+
+    def linted(self, files_command):
+        (self.repo / "lint_files.py").write_text(LINT_FILES, encoding="utf-8")
+        git(self.repo, "add", "-A"); git(self.repo, "commit", "-q", "-m", "a lint over named files")
+        git(self.repo, "branch", "-f", self.BRANCH)
+        self.profile_with(suite__files_command="python3 run_files.py {tests}", lint__files_command=files_command)
+
+    def test_what_the_lint_accuses_in_a_touched_file_holds_the_round(self):
+        """A writer ran the formatter on a host without the binary and threw the output
+        away (2026-12-19); nothing here looked, and five files went out of format."""
+        self.linted("python3 lint_files.py {files}")
+        package = self.round()
+        self.fix(package)
+        tree = self.tree_of(package)
+        (tree / "src" / "a.py").write_text(SOURCE + "# FORMAT_BAD\n", encoding="utf-8")
+        (package / "workflow-result.json").write_text(json.dumps(round_result()), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = deliver.conclude(argparse.Namespace(package=str(package),
+                                                       result=str(package / "workflow-result.json")))
+        rec = json.loads((package / "delivery.json").read_text(encoding="utf-8"))
+        self.assertEqual((code, rec["state"], rec["lint"]["state"], rec["lint"]["run"]),
+                         (1, "blocked", "red", "run-lint-files.txt"), rec)
+        ran = (package / "run-lint-files.txt").read_text(encoding="utf-8")
+        self.assertIn("checked src/a.py tests/test_guard.py", ran, "the touched files, and only them")
+
+    def test_clean_touched_files_do_not_hold_it_and_the_whole_tree_s_dirt_is_not_this_round_s(self):
+        self.linted("python3 lint_files.py {files}")
+        (self.repo / "src" / "old.py").write_text("# FORMAT_BAD, inherited\n", encoding="utf-8")
+        git(self.repo, "add", "-A"); git(self.repo, "commit", "-q", "-m", "inherited"); git(self.repo, "branch", "-f", self.BRANCH)
+        package = self.round()
+        self.fix(package)
+        code, rec = self.conclude_result(package, round_result())
+        self.assertEqual((code, rec["state"], rec["lint"]["state"]), (0, "delivered", "green"), rec)
+
+    def test_a_declared_lint_that_cannot_run_is_said_at_the_top_and_never_read_as_green(self):
+        self.linted("no-such-formatter-anywhere {files}")
+        package = self.round()
+        self.fix(package)
+        code, rec = self.conclude_result(package, round_result())
+        self.assertEqual((code, rec["state"]), (0, "delivered"), rec)
+        said = [w for w in rec["warnings"] if w.startswith(t("deliver.warning.lint_files_not_run", reason=""))]
+        self.assertEqual(len(said), 1, rec["warnings"])
+        self.assertNotIn("unread", rec["lint"])
+
+    def test_an_answer_in_prose_is_checked_by_the_tests_it_touched_too(self):
+        """`--answers-review` fell in the standard size and set off the whole suite of a
+        front end — past forty minutes (2026-12-19)."""
+        self.profile_with(suite__files_command="python3 run_files.py {tests}", delivery__small={"max_files": 1})
+        package = self.round(threads=None, answers_review=True, shape="bug", kind="behaviour-change")
+        self.fix(package)
+        result = {"stage": "write", "written": ROUND, "refutation": {"verdict": "proves", "reason": "r"},
+                  "measure": {"premises": [], "files": ROUND["files"], "mutations": [], "checked": [],
+                              "proving_tests": ["test_guard_refuses"], "related_tests": ["tests/test_a.py"]}}
+        _, rec = self.conclude_result(package, result)
+        self.assertEqual((rec["size"]["size"], rec["baseline"]["scope"]), ("standard", "focused"), rec)
+        self.assertFalse((package / "run-suite-branch.txt").exists())
+        self.assertIn(t("deliver.warning.whole_suite_is_the_pipeline_s"), rec["warnings"])
+
     def test_concluded_again_without_the_workflow_s_file_it_still_knows_every_answer(self):
         package = self.round()
         self.fix(package)
@@ -1804,6 +2062,229 @@ class ARoundOfAnswersGivesEveryThreadOneAnswer(Fixture):
         self.assertEqual(len(answers), 1)
 
 
+class ARoundIsTakenBackToTheProposal(RoundOfAnswers):
+    """The other end of a round: once it stands, the branch is pushed, each reply goes on
+    its own thread, what the installation closes is closed, the reviewer's summary is
+    closed, and the review is asked again — in that order, by one command, and only
+    where the owner of the installation handed those acts over."""
+
+    CLOSES = ["fixed", "refuted", "deferred"]
+
+    def setUp(self):
+        super().setUp()
+        self.installation(delegated_answers=True, close_on=self.CLOSES)
+        self.pushed = []
+
+    def standing(self, threads=ANSWERS, reading=READ):
+        package, _ = self.from_the_proposal()
+        self.fix(package)
+        code, rec = self.conclude_result(package, round_result(threads=threads, reading=reading))
+        self.assertEqual((code, rec["state"]), (0, "delivered"), rec)
+        return package
+
+    def publish(self, package, fake=None, **over):
+        import resolve
+        fake = fake or FakeForge()
+        args = argparse.Namespace(**{**dict(package=str(package), dry_run=False, proposal=None, follow_up=None),
+                                     **over})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = resolve.publish(args, client=fake, push=lambda tree, branch: self.pushed.append(branch))
+        return code, fake, out.getvalue()
+
+    def acts(self, fake):
+        return [(c[0], c[1]) for c in fake.calls]
+
+    def test_it_pushes_replies_closes_closes_the_summary_asks_again_and_reads_back_in_that_order(self):
+        package = self.standing()
+        code, fake, out = self.publish(package, follow_up=["T2=https://tracker.invalid/items/9"])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.pushed, [self.BRANCH])
+        self.assertEqual(self.acts(fake), [
+            ("reply", "disc-T1"), ("close", "disc-T1"),
+            ("reply", "disc-T2"), ("close", "disc-T2"),
+            ("reply", "disc-T3"),                                   # a person's: never closed
+            ("reply", "disc-T4"), ("close", "disc-T4"),
+            ("close", "disc-S1"),                                   # the summary, with no reply
+            ("rerequest", "7"), ("state", "7")])
+        bodies = {c[1]: c[2] for c in fake.calls if c[0] == "reply"}
+        head = self.head(package)
+        self.assertEqual(bodies["disc-T1"], "The guard now refuses ten; test_guard_refuses pins it.\n\n"
+                         + t("resolve.reply.commit", sha=head[:10]))
+        self.assertEqual(bodies["disc-T2"], "Left out of this round, as you said.\n\n"
+                         + t("resolve.reply.follow_up", link="https://tracker.invalid/items/9"))
+        self.assertNotIn(head[:10], bodies["disc-T4"], "a refutation cites no commit")
+
+    def test_what_is_read_back_says_what_stays_open_and_why(self):
+        package = self.standing()
+        _, _, out = self.publish(package, follow_up=["T2=https://tracker.invalid/items/9"])
+        for line in (t("resolve.stays_open", thread="T3", why=t("resolve.open.needs_person")),
+                     t("resolve.state.merge", status="mergeable", pipeline="running"),
+                     t("resolve.state.reviewer", reviewer="the-reviewer", state="UNREVIEWED"),
+                     t("resolve.state.open", n=2), "T3: " + t("resolve.open.needs_person"),
+                     t("resolve.open.not_of_this_round")):
+            self.assertIn(line, out)
+
+    def test_a_deferred_thread_is_answered_and_left_open_until_its_item_has_a_link(self):
+        package = self.standing()
+        code, fake, out = self.publish(package)
+        self.assertEqual(code, 0, out)
+        self.assertIn(("reply", "disc-T2"), self.acts(fake))
+        self.assertNotIn(("close", "disc-T2"), self.acts(fake))
+        self.assertIn(t("resolve.stays_open", thread="T2", why=t("resolve.open.no_follow_up", thread="T2")), out)
+        # the item is opened, and the same command goes on: it closes, and replies to nobody twice
+        code, again, _ = self.publish(package, follow_up=["T2=https://tracker.invalid/items/9"])
+        self.assertEqual(self.acts(again), [("close", "disc-T2"), ("state", "7")])
+        self.assertEqual(self.pushed, [self.BRANCH], "pushed once")
+
+    def test_an_installation_that_closes_only_what_a_commit_answers_leaves_the_rest_to_the_reviewer(self):
+        self.installation(close_on=["fixed"])
+        package = self.standing()
+        _, fake, out = self.publish(package)
+        self.assertEqual([c for c in self.acts(fake) if c[0] == "close"], [("close", "disc-T1"), ("close", "disc-S1")])
+        self.assertIn(t("resolve.stays_open", thread="T4",
+                        why=t("resolve.open.not_closed_here", outcome="refuted")), out)
+
+    def test_a_point_set_aside_and_written_says_so_in_its_reply(self):
+        package = self.standing(threads=answered(T2=SIBLING), reading=READ_SIBLING)
+        _, fake, _ = self.publish(package)
+        body = next(c[2] for c in fake.calls if c[:2] == ("reply", "disc-T2"))
+        self.assertIn(t("resolve.reply.set_aside_written", where="src/a.py:2"), body)
+        self.assertIn(t("resolve.reply.commit", sha=self.head(package)[:10]), body)
+        self.assertIn(("close", "disc-T2"), self.acts(fake), "fixed, so it closes without an item")
+
+    def test_it_stops_at_the_first_error_says_what_was_done_and_goes_on_from_there(self):
+        package = self.standing()
+        code, fake, out = self.publish(package, FakeForge(fail_on=("reply", "disc-T3")),
+                                       follow_up=["T2=https://tracker.invalid/items/9"])
+        self.assertEqual(code, 1)
+        self.assertEqual(self.acts(fake), [("reply", "disc-T1"), ("close", "disc-T1"),
+                                           ("reply", "disc-T2"), ("close", "disc-T2")])
+        self.assertIn(t("resolve.stopped", reason="the forge refused (HTTP 403)"), out)
+        self.assertIn(t("resolve.stopped_done", n=5), out, "the push and four acts")
+        self.assertNotIn(t("resolve.state.title"), out)
+        code, again, _ = self.publish(package)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.acts(again), [("reply", "disc-T3"), ("reply", "disc-T4"), ("close", "disc-T4"),
+                                            ("close", "disc-S1"), ("rerequest", "7"), ("state", "7")])
+        self.assertEqual(self.pushed, [self.BRANCH])
+
+    def test_the_dry_run_prints_every_act_with_its_text_and_calls_nothing(self):
+        self.installation(delegated_answers=False)        # reading what would be done asks no leave
+        package = self.standing()
+        code, fake, out = self.publish(package, dry_run=True)
+        self.assertEqual((code, fake.calls, self.pushed), (0, [], []))
+        for line in (t("resolve.dry.push", branch=self.BRANCH, sha=self.head(package)[:10]),
+                     t("resolve.dry.reply", thread="T1", outcome="fixed") + " · " + t("resolve.dry.close"),
+                     "│ The guard now refuses ten; test_guard_refuses pins it.",
+                     t("resolve.dry.close_summary", summary="S1"), t("resolve.dry.rerequest"),
+                     t("resolve.dry.nothing_done")):
+            self.assertIn(line, out)
+        self.assertFalse((package / "published.json").exists())
+
+    def refused(self, package, reason, **over):
+        import resolve
+        args = argparse.Namespace(**{**dict(package=str(package), dry_run=False, proposal=None, follow_up=None),
+                                     **over})
+        fake = FakeForge()
+        with self.assertRaises(common.UsageError) as stop, contextlib.redirect_stdout(io.StringIO()):
+            resolve.publish(args, client=fake, push=lambda tree, branch: self.pushed.append(branch))
+        self.assertEqual(str(stop.exception), reason)
+        self.assertEqual((fake.calls, self.pushed), ([], []), "refused before the first act")
+
+    def test_without_the_owner_s_leave_nothing_is_published(self):
+        self.installation(delegated_answers=False)
+        package = self.standing()
+        self.refused(package, t("resolve.not_delegated", package=package))
+
+    def test_a_round_that_did_not_stand_publishes_nothing_not_even_a_dry_run(self):
+        package, _ = self.from_the_proposal()
+        self.fix(package)
+        self.conclude_result(package, round_result(threads=answered(T2=None)))
+        for dry in (False, True):
+            self.refused(package, t("resolve.not_standing", state="blocked"), dry_run=dry)
+
+    def test_work_outside_a_commit_or_a_branch_that_moved_is_not_published(self):
+        package = self.standing()
+        tree = self.tree_of(package)
+        (tree / "src" / "a.py").write_text(SOURCE + "# after the judgement\n", encoding="utf-8")
+        self.refused(package, t("resolve.tree_dirty", path=tree, n=1, files="src/a.py"))
+        judged = self.head(package)
+        git(tree, "commit", "-q", "-am", "a commit nobody judged")
+        self.refused(package, t("resolve.head_moved", branch=self.BRANCH, judged=judged[:10],
+                                found=self.head(package)[:10]))
+
+    def test_while_a_review_runs_nothing_is_published(self):
+        import review
+        package = self.standing()
+        review.marker().parent.mkdir(parents=True, exist_ok=True)
+        review.marker().write_text("{}", encoding="utf-8")
+        self.refused(package, t("resolve.run_in_progress", marker=review.marker()))
+
+    def test_threads_written_by_hand_have_nothing_to_post_on(self):
+        package = self.round()                     # from the file of the fixture: no forge reference
+        self.fix(package)
+        self.conclude_result(package, round_result())
+        self.refused(package, t("resolve.no_proposal"))
+        self.refused(package, t("resolve.no_reference", threads="T1, T2, T3, T4"), proposal="7")
+
+    def test_a_follow_up_for_a_thread_the_round_does_not_have_is_refused(self):
+        package = self.standing()
+        self.refused(package, t("resolve.follow_up_unknown", pair="T9=https://x.invalid"),
+                     follow_up=["T9=https://x.invalid"])
+
+    def test_a_round_that_wrote_nothing_pushes_nothing_and_still_answers(self):
+        nothing = answered(T1=dict(outcome="refuted", what="ten is refused upstream", address="src/a.py:2",
+                                   test=None, siblings=[]))
+        package, _ = self.from_the_proposal()
+        code, rec = self.conclude_result(package, round_result(threads=nothing, written=NOTHING))
+        self.assertEqual(rec["state"], "delivered", rec)
+        code, fake, out = self.publish(package)
+        self.assertEqual((code, self.pushed), (0, []), out)
+        self.assertIn(("reply", "disc-T1"), self.acts(fake))
+
+    def test_the_threads_are_read_to_a_file_a_round_takes_with_the_list_shown(self):
+        import resolve
+        out = io.StringIO()
+        target = self.root / "read.json"
+        args = argparse.Namespace(repo="repo-x", proposal="7", out=str(target))
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(resolve.threads(args, client=FakeForge()), 0)
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8")), FORGE_THREADS)
+        said = out.getvalue()
+        self.assertIn(t("resolve.threads.read", n=4, proposal="MR !7", summaries=1), said)
+        self.assertIn(f"  T2   src/a.py:1  [{t('resolve.threads.set_aside')}]", said)
+        self.assertIn(f"[{t('resolve.threads.summary')}]", said)
+        # and the file is one `prepare --threads` takes, with the references kept for the publication
+        package = self.round(threads=str(target))
+        self.fix(package)
+        self.conclude_result(package, round_result())
+        code, fake, _ = self.publish(package, proposal="7")
+        self.assertEqual((code, self.acts(fake)[0]), (0, ("reply", "disc-T1")))
+
+    def test_a_proposal_with_nothing_open_writes_no_file(self):
+        import resolve
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = resolve.threads(argparse.Namespace(repo="repo-x", proposal="7", out=str(self.root / "none.json")),
+                                   client=FakeForge([]))
+        self.assertEqual((code, (self.root / "none.json").exists()), (0, False))
+        self.assertIn(t("resolve.threads.none", proposal="MR !7"), out.getvalue())
+
+    def test_the_push_is_a_push_of_the_judged_commit_to_the_branch_s_own_name(self):
+        import resolve
+        remote = self.root / "remote.git"
+        git(self.root, "init", "-q", "--bare", str(remote))
+        git(self.repo, "remote", "add", "origin", str(remote))
+        package = self.standing()
+        args = argparse.Namespace(package=str(package), dry_run=False, proposal=None, follow_up=None)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(resolve.publish(args, client=FakeForge()), 0)
+        there = subprocess.run(("git", "rev-parse", f"refs/heads/{self.BRANCH}"), cwd=remote,
+                               capture_output=True, text=True).stdout.strip()
+        self.assertEqual(there, self.head(package))
+
+
 class TestTheRoundOfAnswersTravelsWithThePlugin(unittest.TestCase):
     """The stage, its two agents and its door are files of the method: a round that named
     an agent the plugin does not carry would die at its first call."""
@@ -1818,7 +2299,7 @@ class TestTheRoundOfAnswersTravelsWithThePlugin(unittest.TestCase):
             self.assertIn(part, self.workflow)
 
     def test_the_reader_is_told_which_answer_each_thread_got_and_nothing_of_why(self):
-        self.assertIn("claimed.map((x) => `- ${x.id}: ${x.outcome}`)", self.workflow)
+        self.assertIn("claimed.map((x) => `- ${x.id}: ${x.outcome}`", self.workflow)
         reader = self.workflow.split("async function rereadThreads", 1)[1].split("if (stage === 'resolve')", 1)[0]
         for leaked in ("x.what", "x.reply", "x.address", "x.siblings"):
             self.assertNotIn(leaked, reader)
@@ -1833,7 +2314,9 @@ class TestTheRoundOfAnswersTravelsWithThePlugin(unittest.TestCase):
             self.assertIn(f"'{outcome}'", self.workflow)
         self.assertIn("name: review-resolver", resolver)
         self.assertIn("tools: Read, Grep, Glob\n", reader, "who reads the answers cannot rewrite them")
-        self.assertIn("--threads THREADS.json", skill)
+        self.assertIn("--proposal N", skill)
+        self.assertIn("--threads FILE", skill)
+        self.assertIn("resolve.py publish --package P --dry-run", skill)
 
     def test_the_resolver_may_not_commit_push_or_post(self):
         resolver = (self.root / "agents" / "review-resolver.md").read_text(encoding="utf-8")
@@ -1841,12 +2324,21 @@ class TestTheRoundOfAnswersTravelsWithThePlugin(unittest.TestCase):
             self.assertIn(never, resolver)
         self.assertIn("Post nothing and push nothing", self.workflow)
 
-    def test_the_example_of_the_skill_is_a_file_the_schema_takes(self):
-        import jsonschema, re
+    def test_the_skill_says_whose_word_publishes_with_these_letters(self):
         skill = (self.root / "skills" / "resolve" / "SKILL.md").read_text(encoding="utf-8")
-        example = json.loads(re.search(r"```json\n(.*?)```", skill, re.S).group(1))
-        jsonschema.validate(example, json.loads((self.root / "schemas" / "threads.schema.json")
-                                                .read_text(encoding="utf-8")))
+        for said in ("**with the person's word in this conversation**",
+                     "only with the person's word in this conversation",
+                     "`forge.delegated_answers: true`", "publish without the person's word — delegated or not"):
+            self.assertIn(said, skill)
+
+    def test_the_resolver_and_the_reader_know_the_one_ground_for_writing_what_was_set_aside(self):
+        resolver = (self.root / "agents" / "review-resolver.md").read_text(encoding="utf-8")
+        reader = (self.root / "agents" / "resolution-reader.md").read_text(encoding="utf-8")
+        self.assertIn("`sibling_of` names that thread", resolver)
+        self.assertIn("same kind of defect, on the same path of code", resolver)
+        self.assertIn("`does_not_hold`", reader)
+        self.assertIn("sibling_of: { type: ['string', 'null'] }", self.workflow)
+        self.assertIn("sibling: { enum: ['holds', 'does_not_hold', 'uncertain', null] }", self.workflow)
 
 
 class TestTheMeasureLooksOneSearchBeyondTheFilesTheItemNames(unittest.TestCase):

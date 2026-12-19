@@ -8,7 +8,13 @@
     "required": ["id", "text"],
     "properties": {
       "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
-             "description": "how the round names this thread; the conductor keeps the forge's own id beside it"},
+             "description": "how the round names this thread"},
+      "ref": {"type": ["string", "null"],
+              "description": "the forge's own reference of the thread — what a reply is posted on and what is closed; absent in a file written by hand, and then nothing is published by the script"},
+      "kind": {"enum": ["thread", "summary"],
+               "description": "`summary` is the reviewer's own recapitulation of its inline threads: not answered, closed after the others. Absent is `thread`"},
+      "from_summary": {"type": ["string", "null"],
+                       "description": "the summary a point was taken from, when it was made only there; it is answered on that summary"},
       "text": {"type": "string", "minLength": 1,
                "description": "what the reviewer wrote, verbatim, with the replies that followed"},
       "where": {"type": ["string", "null"],
@@ -17,7 +23,7 @@
       "severity": {"type": ["string", "null"],
                    "description": "the reviewer's own label, verbatim, when it gave one"},
       "deferred": {"type": ["boolean", "null"],
-                   "description": "the reviewer itself set this point aside for later; it is not written in this round"}
+                   "description": "the reviewer itself set this point aside for later; it is written in this round only as the sibling of a thread that was not"}
     }
   }
 }

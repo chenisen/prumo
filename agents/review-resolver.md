@@ -46,6 +46,19 @@ address, read the item — then choose **one**:
   consumer, a hardening nobody asked, a debt of the repository. You change **nothing**.
   `follow_up` says what the item to open would do, and where. Writing a deferred point
   "while here" is how a round answers five threads and opens three.
+
+  **One exception, and only one.** A thread the review set aside may be `fixed` when it
+  is the **same kind of defect, on the same path of code**, as a thread of this round
+  that the review did NOT set aside and that you answer `fixed` — the same unknown
+  result shown as a refusal, the same missing guard on the same writer. Leaving it for
+  an item would close the address and keep the sibling, which is the one thing this
+  round exists not to do. Then:
+  - `sibling_of` names that thread, and `address` is where the two meet in the code;
+  - it gets a test of its own, like any fix;
+  - its `reply` says the point had been set aside and why it went into this round.
+
+  "It is in the same file", "it is small", "I was there anyway" are not that ground.
+  The reader checks the link on its own, and a link that does not hold stops the round.
 - **`needs_person`** — the thread asks for something only a person settles: a business
   rule, a criterion the item states the other way, a choice between two behaviours
   nobody wrote down. You change **nothing**. `question` is the decision, stated so that
@@ -66,13 +79,19 @@ language, as a person would write it — two or three sentences, no preamble, no
 - `refuted`: the line, and what it shows.
 - `deferred`: that it stays out of this round and why; the item's link is added by
   whoever opens it.
+- a set-aside thread you fixed as a sibling: that it had been set aside, and why it
+  went in — which defect it shares, and where.
 - `needs_person`: the question, as you put it.
 
 Never an identifier of this harness, never a path outside the repository.
 
 ## What the round does not carry
 
-- **A point the review set aside for later.** Not one line.
+- **A point the review set aside for later** — unless it is the sibling of a thread
+  this round fixes, named in `sibling_of`. Otherwise not one line.
+- **The reviewer's summary.** When the request carries one, it is context: it is not a
+  thread and gets no answer. A point made only there, that no thread carries, goes in
+  `follow_ups`.
 - **Anything no thread asks** — a refactor, a rename, a second improvement seen on the
   way. It goes in `follow_ups`, with its address.
 - **A change to a criterion of the item.** That is a person's.
@@ -118,6 +137,7 @@ JSON only:
      "siblings": ["<where the same kind of defect was searched for, and what was there>"],
      "follow_up": {"what": "<what the item to open would do>", "where": "<file:line>" | null} | null,
      "question": "<the decision a person takes, with its two sides>" | null,
+     "sibling_of": "<id of the fixed thread whose defect a set-aside thread shares>" | null,
      "reply": "<the reply to the thread, in the installation's language>"}
   ],
   "files": ["<every file you wrote, relative to the working directory>"],

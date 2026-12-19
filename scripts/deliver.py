@@ -20,8 +20,9 @@ what landed once, hand the branch to task-review, and illustrate it at the very 
     deliver.py evidence --package P [--collected E.json]
         after the item is delivered: what was done, shown. Illustrates; decides nothing.
 
-    deliver.py release  --package P
-        the worktree goes, the branch stays.
+    deliver.py release  --package P [--force]
+        the worktree goes, the branch stays. Refused while the worktree holds work that
+        is in no commit; `--force` discards it, said out loud.
 
 Who writes does not approve: nothing here reads a finding or issues a verdict. The end of
 a delivery is the invocation of `task-review`, printed and never run.
@@ -261,6 +262,15 @@ def resolution_incomplete(resolution: dict) -> str | None:
     homeless = [x["id"] for x in threads if x["outcome"] == "refuted" and not x.get("address")]
     if homeless:
         return t("deliver.blocked.resolution_refuted_no_address", threads=", ".join(homeless))
+    # What the review set aside is written on one ground only: it is the same defect, on
+    # the same path, as a thread the review did NOT set aside and this round fixes —
+    # named, with the address where the two meet. Anything else is the point written on
+    # the way to another, which is where the next round's blockers were born.
+    fixed_now = {x["id"] for x in threads if x["outcome"] == "fixed" and not x.get("deferred_by_review")}
+    loose = [x["id"] for x in threads if x["outcome"] == "fixed" and x.get("deferred_by_review")
+             and not (x.get("sibling_of") in fixed_now and x.get("address"))]
+    if loose:
+        return t("deliver.blocked.resolution_deferred_written", threads=", ".join(loose))
     return None
 
 
@@ -278,6 +288,11 @@ def resolution_held_by_reading(resolution: dict) -> str | None:
     if survive:
         return t("deliver.blocked.resolution_not_answered", threads="; ".join(
             f"{x['id']} ({x['reading'].get('where') or '?'})" for x in survive))
+    apart = [x for x in to_read if x.get("sibling_of")
+             and (x.get("reading") or {}).get("sibling") == "does_not_hold"]
+    if apart:
+        return t("deliver.blocked.resolution_not_a_sibling", threads="; ".join(
+            f"{x['id']} ≠ {x['sibling_of']}" for x in apart))
     broke = resolution.get("regressions") or []
     if broke:
         return t("deliver.blocked.resolution_regresses", where="; ".join(
@@ -297,15 +312,21 @@ def resolution_record(threads: list[dict], told: dict | None, reading: dict | No
     for thread in threads:
         a, r = answers.get(thread["id"]) or {}, read.get(thread["id"])
         outcome = a.get("outcome") if a.get("outcome") in OUTCOMES else None
+        set_aside = bool(thread.get("deferred"))
         out.append({
             "id": thread["id"], "where": thread.get("where") or None, "outcome": outcome,
+            "deferred_by_review": set_aside,
+            "sibling_of": (str(a["sibling_of"]) if set_aside and outcome == "fixed"
+                           and a.get("sibling_of") else None),
             "what": a.get("what") or "", "address": a.get("address") or None,
             "test": a.get("test") or None, "no_test_because": a.get("no_test_because") or None,
             "siblings": [x for x in a.get("siblings") or [] if x],
             "follow_up": a.get("follow_up") or None, "question": a.get("question") or None,
             "reply": a.get("reply") or "",
             "reading": ({"verdict": r["verdict"], "reason": r.get("reason") or "",
-                         "where": r.get("where") or None}
+                         "where": r.get("where") or None,
+                         "sibling": r.get("sibling") if r.get("sibling") in
+                         ("holds", "does_not_hold", "uncertain") else None}
                         if r and r.get("verdict") and outcome in READ_OUTCOMES else None),
         })
     follow = [{"what": f.get("what") or "", "where": f.get("where") or None, "by": who}
@@ -317,26 +338,69 @@ def resolution_record(threads: list[dict], told: dict | None, reading: dict | No
             "follow_ups": follow}
 
 
-def read_threads(path: str, package: pathlib.Path) -> list[dict]:
-    """The review's open threads, as the conductor read them from the forge — this harness
-    calls no forge. Validated, refused when two share an id, kept in the package."""
+def keep_threads(threads, source: str, package: pathlib.Path) -> list[dict]:
+    """Validated, refused when two share an id, kept in the package — the reviewer's
+    summaries included, which the round does not answer and the publication closes.
+    Returns the threads the round answers."""
     import jsonschema
+    from forge import answerable
+    try:
+        jsonschema.validate(threads, read_json(ROOT.parent / "schemas" / "threads.schema.json"))
+    except jsonschema.ValidationError as e:
+        raise UsageError(t("deliver.cli.threads_invalid", path=source,
+                           reason=str(e.message).splitlines()[0]))
+    ids = [x["id"] for x in threads]
+    twice = sorted({i for i in ids if ids.count(i) > 1})
+    if twice:
+        raise UsageError(t("deliver.cli.threads_invalid", path=source,
+                           reason=t("deliver.cli.threads_repeated", ids=", ".join(twice))))
+    if not answerable(threads):
+        raise UsageError(t("deliver.cli.threads_none_to_answer", path=source))
+    write_json(package / "threads.json", threads)
+    return answerable(threads)
+
+
+def read_threads(path: str, package: pathlib.Path) -> list[dict]:
+    """The review's open threads, as a file — written by `resolve.py threads`, or by hand
+    where the forge has no adapter."""
     source = pathlib.Path(path)
     if not source.is_file():
         raise UsageError(t("review.reading_missing", path=path))
     try:
         threads = json.loads(source.read_text(encoding="utf-8"))
-        jsonschema.validate(threads, read_json(ROOT.parent / "schemas" / "threads.schema.json"))
-    except (ValueError, jsonschema.ValidationError) as e:
-        raise UsageError(t("deliver.cli.threads_invalid", path=path,
-                           reason=str(getattr(e, "message", e)).splitlines()[0]))
-    ids = [x["id"] for x in threads]
-    twice = sorted({i for i in ids if ids.count(i) > 1})
-    if twice:
-        raise UsageError(t("deliver.cli.threads_invalid", path=path,
-                           reason=t("deliver.cli.threads_repeated", ids=", ".join(twice))))
-    write_json(package / "threads.json", threads)
-    return threads
+    except ValueError as e:
+        raise UsageError(t("deliver.cli.threads_invalid", path=path, reason=str(e).splitlines()[0]))
+    return keep_threads(threads, path, package)
+
+
+def threads_of_proposal(repo: str, proposal, package: pathlib.Path, client=None) -> list[dict]:
+    """The review's open threads, read from the proposal itself. A forge that refuses,
+    or that this method has no adapter for, is an impediment with its reason — never a
+    proposal with no threads."""
+    from forge import ForgeError, client_for
+    try:
+        client = client or client_for(cfg().forge, dir_repositories() / repo)
+        threads = client.list_open_threads(proposal)
+    except ForgeError as e:
+        raise UsageError(str(e))
+    label = cfg().forge.label(proposal)
+    if not threads:
+        raise UsageError(t("deliver.cli.proposal_no_threads", proposal=label))
+    return keep_threads(threads, label, package)
+
+
+def as_the_agents_read(threads: list[dict]) -> str:
+    """The threads as the resolver and the reader get them: without the forge's own
+    reference, which is the publication's and nobody else's."""
+    return json.dumps([{k: v for k, v in x.items() if k not in ("ref", "kind")} for x in threads],
+                      ensure_ascii=False, indent=1)
+
+
+def review_summaries(package: pathlib.Path) -> str | None:
+    """The reviewer's own summaries, as context for whoever answers: not threads."""
+    path = package / "threads.json"
+    texts = [x["text"] for x in (read_json(path) if path.exists() else []) if x.get("kind") == "summary"]
+    return "\n\n---\n\n".join(texts) or None
 
 
 def evidence_addresses(reading: dict) -> str:
@@ -470,31 +534,52 @@ def run_suite(profile: dict, cwd: pathlib.Path, package: pathlib.Path, label: st
     return result
 
 
-def run_lint(profile: dict, cwd: pathlib.Path, package: pathlib.Path) -> dict:
+def run_lint(profile: dict, cwd: pathlib.Path, package: pathlib.Path,
+             files: list[str] | None = None) -> dict:
     """The profile's lint check, read like the suite: the output first, the exit code
-    second. No command declared is `not_run`, said in words — never green."""
-    from evidence import authorise, resolve, run_command, time_limit
+    second. No command declared is `not_run`, said in words — never green.
+
+    With a `files_command` — the lint or the formatter over named files, `{files}` where
+    the paths go — the files the delivery touched are checked too, and what it accuses
+    there holds the delivery. A writer ran a formatter on a host without the binary and
+    threw the output away (2026-12-19): five files left out of format, and nothing here
+    looked. Declared and unable to run is carried as `unread`, for the top of the report."""
+    from evidence import authorise, resolve, run_command, time_limit, with_files
     check = (profile.get("checks") or {}).get("lint") or {}
-    if not check.get("command"):
-        return {"state": "not_run", "reason": t("evidence.not_in_allowlist"), "run": None}
-    ok, reason = authorise(check["command"], profile)
-    if not ok:
-        return {"state": "not_run", "reason": reason, "run": None}
-    r = run_command(resolve(check["command"], profile, cwd), cwd, limit=None,
-                    timeout=time_limit(check))
-    (package / "run-lint.txt").write_text(r.get("output", r.get("reason", "")), encoding="utf-8")
-    if not r.get("ran"):
-        return {"state": "not_run", "reason": r.get("reason", ""), "run": None}
-    pattern = check.get("failure_pattern")
-    failed_in_text = bool(pattern and re.search(pattern, r.get("output") or ""))
-    # The run file is named in the record: a reader who doubts the state opens the
-    # output, instead of trusting a sentence — or the writer's note that it never ran.
-    if r["exit_code"] == 0 and not failed_in_text:
-        return {"state": "green", "reason": t("evidence.lint_green_output_and_code") if pattern
-                else t("evidence.lint_green_exit_code_only"), "run": "run-lint.txt"}
-    return {"state": "red", "reason": (r.get("output") or "").strip().splitlines()[-1][:200]
-            if (r.get("output") or "").strip() else t("evidence.red_no_baseline"),
-            "run": "run-lint.txt"}
+
+    def one(template: str | None, name: str, paths: list[str] | None = None) -> dict:
+        if not template:
+            return {"state": "not_run", "reason": t("evidence.not_in_allowlist"), "run": None}
+        ok, reason = authorise(template, profile)
+        if not ok:
+            return {"state": "not_run", "reason": reason, "run": None}
+        command = resolve(template, profile, cwd)
+        r = run_command(with_files(command, paths) if paths is not None else command, cwd,
+                        limit=None, timeout=time_limit(check))
+        (package / name).write_text(r.get("output", r.get("reason", "")), encoding="utf-8")
+        if not r.get("ran"):
+            return {"state": "not_run", "reason": r.get("reason", ""), "run": None}
+        pattern = check.get("failure_pattern")
+        failed_in_text = bool(pattern and re.search(pattern, r.get("output") or ""))
+        # The run file is named in the record: a reader who doubts the state opens the
+        # output, instead of trusting a sentence — or the writer's note that it never ran.
+        if r["exit_code"] == 0 and not failed_in_text:
+            return {"state": "green", "reason": t("evidence.lint_green_output_and_code") if pattern
+                    else t("evidence.lint_green_exit_code_only"), "run": name}
+        return {"state": "red", "reason": (r.get("output") or "").strip().splitlines()[-1][:200]
+                if (r.get("output") or "").strip() else t("evidence.red_no_baseline"),
+                "run": name}
+
+    whole = one(check.get("command"), "run-lint.txt")
+    touched = [f for f in files or [] if (cwd / f).is_file()]
+    if not check.get("files_command") or not touched or whole["state"] == "red":
+        return whole
+    named = one(check["files_command"], "run-lint-files.txt", touched)
+    if named["state"] == "red":
+        return named
+    if named["state"] == "not_run":
+        return {**whole, "unread": named["reason"]}
+    return whole if whole["state"] == "green" else named
 
 
 def with_base_versions(workdir: pathlib.Path, base_sha: str, files: list[str]):
@@ -843,6 +928,8 @@ def agent_commands(profile: dict, workdir: pathlib.Path) -> dict:
         out["tests"] = resolve(suite["files_command"], profile, workdir)
     if lint.get("command") and authorise(lint["command"], profile)[0]:
         out["lint"] = resolve(lint["command"], profile, workdir)
+    if lint.get("files_command") and authorise(lint["files_command"], profile)[0]:
+        out["lint_files"] = resolve(lint["files_command"], profile, workdir)
     return out
 
 
@@ -904,10 +991,25 @@ def measured_run(repo: str, tree: str, command: str | None, package: pathlib.Pat
     return None
 
 
-def release_worktree(package: pathlib.Path) -> None:
+def uncommitted(workdir: pathlib.Path) -> list[str]:
+    """The files a tree holds outside any commit — changed, staged or new."""
+    if not workdir.exists():
+        return []
+    # Read raw: the status letters are a fixed-width column, and a stripped first line
+    # loses the first letter of its path.
+    r = subprocess.run(("git", "-C", str(workdir), "status", "--porcelain"), capture_output=True, text=True)
+    return [line[3:] for line in r.stdout.splitlines() if line.strip()] if r.returncode == 0 else []
+
+
+def release_worktree(package: pathlib.Path, force: bool = False) -> None:
     """The worktree a delivery was cut in goes away with the marker; the branch stays,
     because the branch is the delivery and the worktree was only where it was written.
-    A package that was not cut in a worktree has nothing to remove."""
+    A package that was not cut in a worktree has nothing to remove.
+
+    Never over work that is in no commit. A round held before its commit was released
+    on the guard's own suggestion (2026-12-19) and the whole correction went with the
+    worktree; getting it back meant replaying the writers' commands from their
+    transcripts. Discarding it is said out loud: `--force`."""
     path = package / "deliver-manifest.json"
     if not path.exists():
         return
@@ -915,6 +1017,11 @@ def release_worktree(package: pathlib.Path) -> None:
     if not man.get("in_worktree"):
         return
     workdir = pathlib.Path(man["workdir"])
+    loose = uncommitted(workdir)
+    if loose and not force:
+        raise UsageError(t("deliver.cli.release_dirty", path=workdir, n=len(loose),
+                           files=" ".join(shlex.quote(f) for f in loose[:12]),
+                           package=package))
     if workdir.exists():
         git(dir_repositories() / man["repo"], "worktree", "remove", "--force", str(workdir))
     print(t("deliver.cli.worktree_removed", path=workdir, branch=man["branch"]["name"]))
@@ -949,9 +1056,13 @@ def prepare(args) -> int:
     # what the outside review raised next sat on them.
     # `--threads` is that answer with its threads named one by one: the objective door.
     threads_file = getattr(args, "threads", None)
-    if threads_file and fix:
+    proposal = getattr(args, "proposal", None)
+    if threads_file and proposal:
+        raise UsageError(t("deliver.cli.threads_or_proposal"))
+    by_thread = bool(threads_file or proposal)
+    if by_thread and fix:
         raise UsageError(t("deliver.cli.threads_or_fix"))
-    outside = (bool(getattr(args, "answers_review", False)) or bool(threads_file)) and not fix
+    outside = (bool(getattr(args, "answers_review", False)) or by_thread) and not fix
     if outside:
         continuing = True
     if continuing and not args.branch:
@@ -976,7 +1087,8 @@ def prepare(args) -> int:
         (package / "item.md").write_text(text, encoding="utf-8")
     else:
         read_item(args.item_file, package)
-    threads = read_threads(threads_file, package) if threads_file else None
+    threads = (read_threads(threads_file, package) if threads_file
+               else threads_of_proposal(args.repo, proposal, package) if proposal else None)
     if threads is not None:
         # A round of answers is not an item of a shape of its own: it is written on the
         # branch of one already delivered, whatever shape that item had. It buys what a
@@ -1106,6 +1218,12 @@ def prepare(args) -> int:
     }
     if threads is not None:
         manifest["resolves"] = len(threads)
+        if proposal:
+            manifest["proposal"] = str(proposal)
+    # An answer to a review made on the proposal, whichever door it came by: the proposal
+    # is open, and its pipeline runs the whole suite on the push this round ends at.
+    if outside:
+        manifest["answers_outside"] = True
     write_json(package / "deliver-manifest.json", manifest)
 
     mark(package, workdir, branch=name)
@@ -1124,8 +1242,9 @@ def prepare(args) -> int:
         "evidence_dir": str(dir_reports() / args.repo / f"{args.item}-deliver" / "evidence"),
         "inline": {"item.md": item_text, "profile.yml": profile_extract(profile, package),
                    **({"related.md": related} if related else {}),
-                   **({"threads.json": json.dumps(threads, ensure_ascii=False, indent=1)}
-                      if threads is not None else {}),
+                   **({"threads.json": as_the_agents_read(threads)} if threads is not None else {}),
+                   **({"review-summary.md": review_summaries(package)}
+                      if threads is not None and review_summaries(package) else {}),
                    **learned_inline(args.repo)},
     })
     print("\n" + t("review.package_ready", path=package))
@@ -1568,7 +1687,8 @@ def conclude(args) -> int:
             told = read_json(kept_resolution)
         else:
             write_json(kept_resolution, told)
-        resolution = resolution_record(read_json(package / "threads.json"),
+        from forge import answerable
+        resolution = resolution_record(answerable(read_json(package / "threads.json")),
                                        told["resolution"], told["reading"])
 
     premises = measure.get("premises") or []
@@ -1625,7 +1745,12 @@ def conclude(args) -> int:
     # base whose whole suite did not load, with its own tests green all along.
     # So is a round that answers a review: the proposal is open, and its pipeline runs the
     # whole suite on the push this round ends at.
-    touched_only = checked_by_touched_tests(shape) or resolution is not None
+    # And so is ANY answer to an outside review, with its threads named or as prose: one
+    # delivered through the measured route (2026-12-19) fell in the standard size and
+    # `conclude` set off the whole suite of a front end — past forty minutes, and the
+    # time limit.
+    touched_only = (checked_by_touched_tests(shape) or resolution is not None
+                    or bool(man.get("answers_outside")))
     scope = "focused" if (size["size"] == "small" or touched_only) and by_files else "whole"
 
     from evidence import compare_reds, red_names, progress
@@ -1727,7 +1852,7 @@ def conclude(args) -> int:
                 base_out = out
                 name = "run-suite-base.txt" if scope == "whole" else "run-suite-base-focused.txt"
                 base_file = name if (package / name).exists() else None
-        lint = run_lint(profile, workdir, package)
+        lint = run_lint(profile, workdir, package, files)
 
     reads = compare_reds(base_out, suite_out, check) if suite_ran else {
         "base_reds": [], "branch_reds": None, "new_reds": None,
@@ -1781,6 +1906,11 @@ def conclude(args) -> int:
         record["resolution"] = resolution
         if scope == "focused" and files:
             record["warnings"].append(t("deliver.warning.whole_suite_is_the_pipeline_s"))
+    elif man.get("answers_outside") and scope == "focused" and files:
+        record["warnings"].append(t("deliver.warning.whole_suite_is_the_pipeline_s"))
+    if lint.get("unread"):
+        # Declared, and it did not run: said at the top, never left for a reader to find.
+        record["warnings"].append(t("deliver.warning.lint_files_not_run", reason=lint.pop("unread")))
     import jsonschema
     jsonschema.validate(record, read_json(ROOT.parent / "schemas" / "delivery.schema.json"))
     record.update(deliver_judge(record, profile))
@@ -1833,7 +1963,13 @@ def conclude(args) -> int:
     if again:
         print(t("deliver.cli.then_stage", invocation=again))
     if man.get("in_worktree"):
-        print(t("deliver.cli.release_hint", path=package))
+        # A held round is in no commit: the hint that would remove its worktree is the
+        # one sentence that must not be printed over it.
+        loose = uncommitted(workdir)
+        print(t("deliver.cli.release_not_yet", path=workdir, n=len(loose)) if loose
+              else t("deliver.cli.release_hint", path=package))
+    if resolution is not None and record["state"] == DELIVERED:
+        print(t("deliver.cli.then_publish", path=package))
 
     # What this delivery cost, read from the harness's transcripts — every workflow run
     # over the package. A by-product: a failure here never costs the delivery its
@@ -2090,6 +2226,10 @@ def render_resolution(resolution: dict) -> list[str]:
             lines.append(f"    {L('thread_proof')}: {proof}")
             if x.get("siblings"):
                 lines.append(f"    {L('thread_siblings')}: {'; '.join(x['siblings'])}")
+            if x.get("sibling_of"):
+                said = reading.get("sibling")
+                lines.append(f"    {t('deliver.report.thread_sibling_of', thread=x['sibling_of'])}"
+                             + (f" · {said}" if said else ""))
         if outcome == "deferred" and x.get("follow_up"):
             f = x["follow_up"]
             lines.append(f"    {L('thread_follow_up')}: {f.get('what') or '?'}"
@@ -2126,7 +2266,9 @@ def replies_of(resolution: dict, commit: str, wrote: bool) -> list[dict]:
              "commit": commit if wrote and x["outcome"] == "fixed" else None,
              "close": x["outcome"] == "fixed",
              "follow_up": x.get("follow_up") if x["outcome"] == "deferred" else None,
-             "question": x.get("question") if x["outcome"] == "needs_person" else None}
+             "question": x.get("question") if x["outcome"] == "needs_person" else None,
+             # Set aside by the review and written all the same: the reply says so.
+             "sibling_of": x.get("sibling_of")}
             for x in resolution.get("threads") or []]
 
 
@@ -2163,6 +2305,7 @@ def main() -> int:
     a.add_argument("--answers-review", dest="answers_review", action="store_true",
                    help=t("deliver.cli.help_answers_review"))
     a.add_argument("--threads", help=t("deliver.cli.help_threads"))
+    a.add_argument("--proposal", help=t("deliver.cli.help_proposal"))
     a.add_argument("--shape", choices=sorted(SHAPES), help="the item's shape; or --type")
     a.add_argument("--type", help="the tracker's type name, mapped by prumo.yml `tracker.shapes`")
     pl = sub.add_parser("plan")
@@ -2183,6 +2326,7 @@ def main() -> int:
     ev.add_argument("--collected", help="the evidence stage's return, when the profile declares how to show a change")
     c = sub.add_parser("release", help=t("review.help_release"))
     c.add_argument("--package", help="the delivery's package: its worktree is removed too; the branch stays")
+    c.add_argument("--force", action="store_true", help=t("deliver.cli.help_release_force"))
     args = p.parse_args()
     hint_config(*(getattr(args, a, None) for a in ("package", "item_file", "fix", "review")))
     try:
@@ -2202,7 +2346,7 @@ def main() -> int:
             return approve(args)
         package = pathlib.Path(args.package) if args.package else None
         if package:
-            release_worktree(package)
+            release_worktree(package, force=bool(getattr(args, "force", False)))
         unmark(package)
         print(t("review.marker_removed", path=marker(package) if package else marker(pathlib.Path("x")).parent))
         return 0

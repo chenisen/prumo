@@ -75,6 +75,9 @@ prumo/
 │
 ├── scripts/                     THE BACKBONE — 23 modules, no model runs here
 │   ├── providers.py             prumo.yml: paths, tracker, forge, language
+│   ├── forge.py                 the forge, called: the interface and the rules of reading a proposal's threads
+│   ├── forge_adapters.py        one class per provider behind that interface — the only file that names one
+│   ├── resolve.py               a round of answers at its two ends: read the threads, publish the answers
 │   ├── i18n.py                  message catalogues; a missing key raises
 │   ├── common.py                the 18 classes, shared helpers
 │   ├── preflight.py             F0 — what THIS environment can do
@@ -512,12 +515,13 @@ answer from a closed set:
 | `deferred` | what the follow-up item would do: the reviewer set it aside, or it is beyond the item | no |
 | `needs_person` | the question: a business rule, or a criterion the item states the other way | no |
 
-Three commands, and one stop at the end:
+Four commands, from the proposal and back to it:
 
 ```
-deliver.py prepare --repo R --item C --item-file ITEM.md --branch B --threads THREADS.json
+deliver.py prepare --repo R --item C --item-file ITEM.md --branch B --proposal N
 Workflow({scriptPath: '<package>/workflow-resolve.js'})
 deliver.py conclude --package P --result <the workflow's return>
+resolve.py publish --package P [--dry-run] [--follow-up T2=<link>]
 ```
 
 No plan and no gate: the reviewer already said where to look. A `review-resolver` with a
@@ -530,9 +534,46 @@ showed surviving its answer (a sibling the fix did not reach is such a path), so
 that worked and broke, a named test that is not red on the round's base.
 
 The report is one line per thread — what is a person's first — and `replies.json` holds
-each reply ready, with the commit only where a commit answers. **The push and the replies
-are a person's**: this harness calls no forge. The threads reach it as a file the
-conductor wrote (`schemas/threads.schema.json`), verbatim.
+each reply ready, with the commit only where a commit answers.
+
+**The threads are read from the proposal** (`--proposal N`; `resolve.py threads` writes
+the same reading to a file, for `--threads`). Open is a thread that can be closed and is
+not. The reviewer's own **summary** — a note with no address that says again what its
+inline threads say — is not a thread: it is not answered, and it is closed at the end; a
+point made *only* there becomes a thread of the round. The severity and the reviewer's
+"this can wait" are read by what the installation declared its reviewers write
+(`forge.severity_marks`, `forge.deferral_phrases`), never guessed. A forge that refuses
+is an impediment that says which act it refused — a JSON error read without its status
+looks like a proposal with no threads.
+
+**What the review set aside is written on one ground only**: it is the same kind of
+defect, on the same path of code, as a thread the review did *not* set aside and the
+round fixes (`sibling_of`). Leaving it for an item would close the address and keep the
+sibling. The reader checks the link on its own; a link that does not hold stops the round.
+
+**`resolve.py publish`** takes a round that stands back to the proposal, in order,
+stopping at the first error and going on from there when run again: the push (refused
+over uncommitted work, or a branch that is not at the judged commit); each reply on its
+own thread, and the thread closed when the installation closes that answer
+(`forge.close_on` — never `needs_person`, and `deferred` only with the link of its
+follow-up item); the summaries closed; the review asked again of whoever had reviewed;
+the proposal read back — what stays open and why, the merge state, the pipeline, the
+reviewers. `--dry-run` prints every act with its text and calls nothing.
+
+**Those acts are a person's.** `publish` refuses them and the hook blocks the command,
+unless the owner of the installation handed them over — `forge.delegated_answers: true`.
+Even then: never a round that did not stand, never a protected branch, never while a
+review or the round runs, never an approval or a merge — and the conductor publishes only
+with the person's word in the conversation. The one adapter so far is for the provider
+`gitlab`; elsewhere the threads are a file written by hand
+(`schemas/threads.schema.json`) and the publication is by hand too.
+
+Three things a round of 2026-12-19 paid for, fixed with it: `deliver.py release` refuses
+a worktree that holds work in no commit (`--force` discards it, said out loud), and
+neither the report of a held round nor the guard's message names `release` over such a
+tree; any answer to an outside review — threads or prose — is checked by the tests it
+touched, never the whole suite; and a profile's `checks.lint.files_command` runs over the
+files a delivery touched at `conclude`, where what it accuses holds the delivery.
 
 `--answers-review` without `--threads` is the same round for a review that came as
 prose: it goes through the measured delivery, read by the sceptic.
@@ -701,7 +742,11 @@ Across every capability:
   it with `forge.delegated_merge: true` in `prumo.yml`, and even then never while a review
   or a delivery runs. The method itself still approves at most.
 - **Move an item between columns.**
-- **Push.** A branch leaves the machine by a person's hand.
+- **Push.** A branch leaves the machine by a person's hand — with one door an
+  installation may open: a round of answers that stands is pushed, replied and closed by
+  `resolve.py publish` when its owner set `forge.delegated_answers: true`, and still only
+  with the person's word in the conversation. Never a protected branch, never while a
+  review or the round runs.
 - **Publish without authorisation.** The item comment, the proposal comment and the
   Approve are three external acts, each with its own yes.
 - **Approve what it could not assess.** See the third guardrail state.

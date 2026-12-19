@@ -171,6 +171,8 @@ prepare --shape story → Workflow P/workflow-design.js → deliver.py plan --pa
 Workflow P/workflow-evidence.js   only when the profile declares `delivery.evidence`
 deliver.py evidence --package P [--collected <its return>]
 deliver.py release  --package P      the worktree goes, the branch stays
+                                     refused while the worktree holds work in no commit — a held
+                                     round's work is there; `--force` discards it, said out loud
 ```
 
 `plan` and `conclude` write what the next stage needs into `workflow-args.json` — the
@@ -249,7 +251,7 @@ stories it decomposes into, each an item for the tracker, and the plan is where 
 ```
 deliver.py prepare --repo R --fix <review package> [--findings ID,ID] [--branch B]
 deliver.py prepare --repo R --item C --item-file ITEM.md --shape S --branch B --continue
-deliver.py prepare --repo R --item C --item-file ITEM.md --branch B --threads THREADS.json
+deliver.py prepare --repo R --item C --item-file ITEM.md --branch B --proposal N   # or --threads FILE
 deliver.py prepare --repo R --item C --item-file ANSWERS.md --shape S --branch B --answers-review
 ```
 
@@ -265,9 +267,11 @@ holds a delivery. In both the branch's head is the base, the shape has no gate, 
 sequence is the three steps above.
 
 **An answer to a review made elsewhere** — a reviewer's threads on the proposal — is a
-`resolve` round, never an edit of the branch by hand: `--threads`, with the open threads
-as a file, one answer each from a closed set, one reader, one stop. It has a skill of its
-own, `skills/resolve/SKILL.md`, and that is the door.
+`resolve` round, never an edit of the branch by hand: `--proposal N` reads the open
+threads from the forge (`--threads` takes them as a file), each gets one answer from a
+closed set, one reader reads them, and `resolve.py publish` takes a round that stands
+back to the proposal. It has a skill of its own, `skills/resolve/SKILL.md`, and that is
+the door.
 
 A review that came as prose — a person's notes, with no threads to name — is delivered
 with `--answers-review` instead. The item file holds the points being answered, one per

@@ -96,6 +96,47 @@ class TestTheResolveStage(unittest.TestCase):
         self.assertIn("/pkg/resolution.diff", prompt)
         self.assertIn("ten must be refused", prompt, "the reader starts from the thread")
 
+    def test_a_thread_set_aside_and_written_reaches_the_reader_as_a_claim_to_check(self):
+        """The reader is told WHICH thread it was written beside, never why: the link is
+        the claim it checks on its own."""
+        sibling = resolved(thread("T1", "fixed", test="test_guard_refuses", address="src/a.py:2"),
+                           thread("T2", "fixed", test="test_guard_refuses", address="src/a.py:2", sibling_of="T1"),
+                           thread("T4", "refuted", address="tests/test_a.py:7"))
+        reading = {"threads": READ["threads"] + [{"id": "T2", "verdict": "answered", "reason": "r",
+                                                  "where": None, "sibling": "holds"}],
+                   "regressions": [], "follow_ups": []}
+        result = self.run_stage(arguments(), {"review-resolver": sibling, "resolution-reader": reading})
+        prompt = self.prompts["resolution-reader"]
+        self.assertIn("- T2: fixed — set aside by the review, written as the same defect as T1", prompt)
+        self.assertIn("`does_not_hold` with the reason", prompt)
+        self.assertNotIn("SECRET-REASONING", prompt)
+        self.assertEqual(result["resolution"]["threads"][1]["sibling_of"], "T1")
+        self.assertEqual(result["reading"]["threads"][-1]["sibling"], "holds")
+
+    def test_the_resolver_is_told_the_one_ground_for_writing_what_was_set_aside(self):
+        self.run_stage(arguments(), {"review-resolver": ALL, "resolution-reader": READ})
+        prompt = self.prompts["review-resolver"]
+        for part in ("with ONE exception", "the same kind of defect, on the same path of code",
+                     "`sibling_of` naming that thread", "Anything less is `deferred`."):
+            self.assertIn(part, prompt)
+
+    def test_the_reviewer_s_summary_travels_as_context_and_not_as_a_thread(self):
+        args = arguments()
+        args["inline"]["review-summary.md"] = "## Review\n\n1. ten must be refused"
+        self.run_stage(args, {"review-resolver": ALL, "resolution-reader": READ})
+        prompt = self.prompts["review-resolver"]
+        self.assertIn("1. ten must be refused", prompt)
+        self.assertIn("context, NOT a thread: it gets no answer", prompt)
+        self.run_stage(arguments(), {"review-resolver": ALL, "resolution-reader": READ})
+        self.assertNotIn("review-summary.md", self.prompts["review-resolver"])
+
+    def test_the_resolver_is_told_to_lint_what_it_touched_and_to_read_what_it_prints(self):
+        args = arguments(commands={"tests": "run {tests}", "lint_files": "fmt --check {files}"})
+        self.run_stage(args, {"review-resolver": ALL, "resolution-reader": READ})
+        prompt = self.prompts["review-resolver"]
+        self.assertIn("fmt --check {files}", prompt)
+        self.assertIn("an output thrown away, or a command that did not run, checked nothing", prompt)
+
     def test_with_nothing_fixed_or_refuted_no_reader_is_paid(self):
         nothing = resolved(thread("T1", "needs_person", question="q"), thread("T2", "deferred"),
                            thread("T4", "deferred"), files=[])

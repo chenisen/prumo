@@ -387,6 +387,10 @@ $defs:
           checked by, and what the proof — the red on the base, a mutant — runs over.
           Absent, the whole suite runs in each of those places, and a small item pays
           for the largest.
+          On `lint`, it is the lint or the formatter over named files, with `{files}`
+          where the paths go: `conclude` runs it over the files the delivery touched, and
+          what it accuses there holds the delivery. The whole-tree `command` may be null
+          when the tree carries inherited findings nobody measured.
       test_files:
         type: array
         items: {type: string, minLength: 1}

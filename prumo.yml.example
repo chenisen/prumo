@@ -148,6 +148,44 @@ forge:
   # or a delivery runs, and the method itself still approves at most. Off by default.
   # delegated_merge: true
 
+  # --- answering a review made on the proposal (`/prumo:resolve`) ---------------------
+  #
+  # The one place the prumo itself calls the forge: reading a proposal's open threads,
+  # and — after a round of answers that stands — posting each reply, closing threads and
+  # asking for the review again. It needs a token: one of the environment variables in
+  # `tokens`, or a FILE that holds it. A path, never a value; read when a call is made,
+  # never printed. The environment variable, when set, wins.
+  # token_file: ~/.config/prumo/forge-token
+
+  # After which answers the thread is closed by whoever published the answer. The
+  # default closes only what a commit answers; a refutation and a deferral wait for the
+  # reviewer. `needs_person` is refused here: a thread that waits for a person stays
+  # open. A `deferred` thread is closed only with the link of its follow-up item.
+  # close_on: [fixed, refuted, deferred]
+
+  # Pushing a round of answers, posting its replies, closing its threads and asking for
+  # the review again are a person's acts: `resolve.py publish` refuses them and the hook
+  # blocks the command. The person who owns THIS installation may hand them to the agent
+  # that conducts it — never a round that did not stand, never a protected branch, never
+  # while a review or the round runs, never an approval or a merge. And the agent still
+  # publishes only with the person's word in the conversation. Off by default.
+  # delegated_answers: true
+
+  # How THIS team's reviewers say that a point can wait — a thread carrying one of these,
+  # in the reviewer's own words, is read as set aside. None by default: the method knows
+  # no team's phrases. Plain text, matched without regard to case.
+  # deferral_phrases:
+  #   - "can wait for another proposal"
+  #   - "out of scope"
+  #   - "goes to a debt item"
+
+  # severity -> the marks a reviewer writes at the head of a thread. The default reads
+  # the plain English words; a reviewer that writes a mark of its own is declared here.
+  # severity_marks:
+  #   blocking:   ["[blocking]", "🔴"]
+  #   important:  ["[important]", "🟡"]
+  #   suggestion: ["[suggestion]", "💡"]
+
   # How the HARNESS reaches this forge's API: mcp | token | none.
   #   mcp    a connector the harness already carries — it reads the proposal's
   #          description and its pipeline, and publishing still asks for a yes

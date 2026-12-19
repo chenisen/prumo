@@ -225,7 +225,9 @@ class TestNoProviderInTheMethod(unittest.TestCase):
                  "jira", "acelerato", "merge-requests", "refs/pull")
     # providers.py É o lugar dos nomes. teste_agnosticismo e este módulo os citam para
     # verificá-los.
-    EXEMPT = {"providers.py", "test_provedores.py", "agnosticism_check.py"}
+    # forge_adapters.py is to a provider what a preset is: one class per provider, behind
+    # an interface that names none.
+    EXEMPT = {"providers.py", "test_provedores.py", "agnosticism_check.py", "forge_adapters.py"}
 
     def test_no_provider_name_outside_the_presets(self):
         """Usa `tokenize` em vez de varrer linhas: só CÓDIGO é inspecionado.
