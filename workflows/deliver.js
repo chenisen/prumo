@@ -1,7 +1,7 @@
 export const meta = {
   name: 'deliver',
   description: 'Delivers a prepared item: measures it, and a writer with a shell writes it and runs its tests in the item\'s own worktree; a story is written task by task; the evidence is collected once, at the end',
-  whenToUse: 'Called by the deliver skill after `deliver.py prepare`, with the stage that script printed: `deliver` (an item with no gate: measure and write in one call), `incident` (production is failing: root cause, fix and one reading in one call), `design` (a story or an epic), `measure` then `write` (a shape a person approves in between), `tasks` (an approved story), `evidence` (a delivered item). Do not invoke it directly: with no package there is nothing to deliver.',
+  whenToUse: 'Called by the deliver skill after `deliver.py prepare`, with the stage that script printed: `deliver` (an item with no gate: measure and write in one call), `incident` (production is failing: root cause, fix and one reading in one call), `resolve` (the open threads of a review made elsewhere: one answer each and one reading, in one call), `design` (a story or an epic), `measure` then `write` (a shape a person approves in between), `tasks` (an approved story), `evidence` (a delivered item). Do not invoke it directly: with no package there is nothing to deliver.',
   phases: [
     { title: 'Design', detail: 'a story cut into tasks, an epic into stories, before anything is written' },
     { title: 'Measure', detail: 'every premise of the item against the code, with an address' },
@@ -9,6 +9,8 @@ export const meta = {
     { title: 'Refute', detail: 'a sceptic that has not seen the writer tries to break the proof — on a small item only when it answers a review or is itself a proof' },
     { title: 'Fix', detail: 'an incident: from the symptom to its root cause, the test that reproduces it, the smallest fix — one agent, one pass' },
     { title: 'Read', detail: 'an incident: one reader that has not seen the fixer says whether the cause is gone and whether anything that worked broke' },
+    { title: 'Resolve', detail: 'a review made elsewhere: every open thread gets one answer — fixed, refuted, deferred or a person\'s — from one agent, in one pass' },
+    { title: 'Reread', detail: 'a review made elsewhere: one reader that has not seen the resolver says, thread by thread, whether the defect survives its answer and whether anything that worked broke' },
     { title: 'Evidence', detail: 'what was done, shown — once, after the item is delivered' },
   ],
 }
@@ -68,6 +70,10 @@ const TIER = {
   'evidence-collector': 'light',
   'incident-fixer': 'heavy',
   'incident-reader': 'heavy',
+  // Answering a review is where the next round's blockers were born (2026-12): the
+  // answer and its reading both decide what a reviewer reads next.
+  'review-resolver': 'heavy',
+  'resolution-reader': 'heavy',
 }
 const run = (name, body, opts) => {
   const o = spawn(name, opts)
@@ -258,6 +264,69 @@ const READING_SCHEMA = {
     reason: { type: 'string' },
     cause_read: { type: ['string', 'null'] },
     evidence: REFUTATION_SCHEMA.properties.evidence,
+    follow_ups: FOLLOW_UPS,
+  },
+}
+
+// One answer per thread, from a closed set. What each kind of answer must carry is
+// checked by `deliver.py conclude`, in code: a schema that demanded it here would turn a
+// resolver's one omission into a workflow with no return at all.
+const RESOLUTION_SCHEMA = {
+  type: 'object',
+  required: ['threads', 'files', 'related_tests', 'follow_ups', 'skipped', 'reused', 'tests_run', 'blocked'],
+  additionalProperties: false,
+  properties: {
+    threads: {
+      type: 'array',
+      items: {
+        type: 'object', required: ['id', 'outcome', 'what', 'reply'], additionalProperties: false,
+        properties: {
+          id: { type: 'string' },
+          outcome: { enum: ['fixed', 'refuted', 'deferred', 'needs_person'] },
+          what: { type: 'string' },
+          address: { type: ['string', 'null'] },
+          test: { type: ['string', 'null'] },
+          no_test_because: { type: ['string', 'null'] },
+          siblings: { type: 'array', items: { type: 'string' } },
+          follow_up: {
+            type: ['object', 'null'], required: ['what', 'where'], additionalProperties: false,
+            properties: { what: { type: 'string' }, where: { type: ['string', 'null'] } },
+          },
+          question: { type: ['string', 'null'] },
+          reply: { type: 'string' },
+        },
+      },
+    },
+    files: { type: 'array', items: { type: 'string' } },
+    related_tests: { type: 'array', items: { type: 'string' } },
+    follow_ups: FOLLOW_UPS,
+    skipped: { type: 'array', items: { type: 'string' } },
+    reused: { type: 'array', items: { type: 'string' } },
+    tests_run: WRITTEN_SCHEMA.properties.tests_run,
+    blocked: { type: ['string', 'null'] },
+    commit_message: { type: 'string' },
+    lines_changed: { type: ['integer', 'null'] },
+  },
+}
+
+const RESOLUTION_READING_SCHEMA = {
+  type: 'object',
+  required: ['threads', 'regressions', 'follow_ups'],
+  additionalProperties: false,
+  properties: {
+    threads: {
+      type: 'array',
+      items: {
+        type: 'object', required: ['id', 'verdict', 'reason', 'where'], additionalProperties: false,
+        properties: {
+          id: { type: 'string' },
+          verdict: { enum: ['answered', 'not_answered', 'uncertain'] },
+          reason: { type: 'string' },
+          where: { type: ['string', 'null'] },
+        },
+      },
+    },
+    regressions: FOLLOW_UPS,
     follow_ups: FOLLOW_UPS,
   },
 }
@@ -627,6 +696,103 @@ if (stage === 'incident') {
   return { stage, measure, written, refutation: null, incident, reading }
 }
 
+// A review made elsewhere, answered. One agent takes every open thread and gives each ONE
+// answer from a closed set; no surveyor before it and no plan between — the reviewer
+// already said where to look. One week of 2026-12 such answers were written by hand, at
+// the address each thread named, and a third of what the next round raised sat on them.
+async function resolveThreads(previous = null) {
+  phase('Resolve')
+  const again = previous
+    ? 'A PREVIOUS ATTEMPT AT THIS ROUND WAS HELD on this same tree — the files already hold ' +
+      'it. Start from the reason: a reader who showed a defect survives its answer is naming ' +
+      `the path the fix did not reach. Reason: ${previous.reason}` +
+      (previous.output ? `\nWhat the run printed:\n${previous.output}` : '')
+    : ''
+  const base = input.base ?? {}
+  const resolved = await run('review-resolver', [
+    ...common,
+    again,
+    embed('threads.json', 'The open threads of the review, one entry each — every `id` gets exactly one answer'),
+    `This branch is the one that review read; its head when the round began is ${base.sha ?? '?'}` +
+    (input.item_base ? `, and the item began at ${input.item_base}.` : '.'),
+    'Answer every thread: `fixed`, `refuted`, `deferred` or `needs_person`. A thread marked ' +
+    '`deferred: true` by the review is NOT written. For each fix: the test first, red; the fix, ' +
+    'green; then the same defect searched for beside it.',
+    ...shell,
+    '`commit_message` in your return: what the round does, in the voice of this repository\'s ' +
+    'recent commit subjects and its conventions — without the item\'s id, which the format adds.',
+    '`lines_changed` in your return: read from `git diff --numstat HEAD` in the working directory, ' +
+    'plus every line of a file you created. A number, never a guess.',
+    // The reader has no shell: the round reaches it as the file git wrote.
+    'Before you return, save the round for the reader, exactly so: `git add -N -- <every file ' +
+    `you created>\`, then \`git diff ${base.sha ?? 'HEAD'} > ${bundle}/resolution.diff\`.`,
+    'Do NOT commit: the script commits a round that stands. Post nothing and push nothing.',
+    previous
+      ? '`files` in your return lists EVERY file changed since the round began — the earlier ' +
+        'attempt\'s included — and `threads` answers every thread again, not only the held ones.'
+      : '',
+  ].filter(Boolean).join('\n'), { label: 'review-resolver', phase: 'Resolve', schema: RESOLUTION_SCHEMA })
+  if (!resolved) throw new Error('review-resolver returned nothing — no thread was answered')
+  const count = (o) => resolved.threads.filter((x) => x.outcome === o).length
+  log(resolved.blocked
+    ? `resolver stopped: ${resolved.blocked}`
+    : `${resolved.threads.length} thread(s): ${count('fixed')} fixed · ${count('refuted')} refuted · ` +
+      `${count('deferred')} deferred · ${count('needs_person')} a person's · ` +
+      `tests ${resolved.tests_run.green ? 'green' : 'not green'}`)
+  return resolved
+}
+
+// The one reading a round of answers gets before a person pushes it. The reader is told
+// WHICH answer each thread got and nothing of why: it reads the thread, then the code,
+// and says on its own whether the defect is gone — at the address and beside it.
+async function rereadThreads(resolved) {
+  phase('Reread')
+  const claimed = resolved.threads.filter((x) => ['fixed', 'refuted'].includes(x.outcome))
+  if (!claimed.length) {
+    log('no thread was fixed or refuted — nothing claims anything of the code, nothing to read')
+    return { threads: [], regressions: [], follow_ups: [] }
+  }
+  const reading = await run('resolution-reader', [
+    ...common,
+    embed('threads.json', 'The open threads of the review'),
+    `The round, as git wrote it against the head the review read: ${bundle}/resolution.diff — ` +
+    `read it first. Files changed: ${resolved.files.join(', ') || 'none'}.`,
+    'When that file is not there, read the files listed and say so in a `reason`.',
+    'The answer each of these threads got — and nothing of the reasoning behind it:\n' +
+    claimed.map((x) => `- ${x.id}: ${x.outcome}`).join('\n'),
+    'For each: `answered`, `not_answered` with the address of the path by which the defect ' +
+    'survives — a sibling the fix did not reach is such a path — or `uncertain`. Then anything ' +
+    'that worked before this round and no longer does, in `regressions`, each with its address. ' +
+    'Whatever else you see is a follow-up.',
+  ].join('\n'), { label: 'resolution-reader', phase: 'Reread', schema: RESOLUTION_READING_SCHEMA })
+  log(reading
+    ? `reader: ${reading.threads.filter((x) => x.verdict === 'not_answered').length} not answered · ` +
+      `${reading.regressions.length} regression(s)`
+    : 'reader returned nothing — the round does not stand unread')
+  return reading
+}
+
+if (stage === 'resolve') {
+  // Answered and read in ONE call; nothing waits on the conductor or on a person in
+  // between. `conclude` checks what landed by the tests it touched, and the person reads
+  // one line per thread, with the reply ready.
+  if (!inlined['threads.json']) {
+    throw new Error('the resolve stage was given no threads — run `deliver.py prepare … --threads <file>`')
+  }
+  const resolved = await resolveThreads(input.previous ?? null)
+  const proving = [...new Set(resolved.threads.filter((x) => x.outcome === 'fixed' && x.test).map((x) => x.test))]
+  // What `conclude` reads of any delivery, in the shape it already reads it.
+  const measure = { premises: [], files: resolved.files, mutations: [], checked: [],
+                    proving_tests: proving, related_tests: resolved.related_tests }
+  const written = { files: resolved.files, skipped: resolved.skipped, reused: resolved.reused,
+                    tests_run: resolved.tests_run, blocked: resolved.blocked,
+                    commit_message: resolved.commit_message ?? '', commit: null,
+                    lines_changed: resolved.lines_changed ?? null }
+  const resolution = { threads: resolved.threads, follow_ups: resolved.follow_ups }
+  const reading = resolved.blocked ? null : await rereadThreads(resolved)
+  return { stage, measure, written, refutation: null, resolution, reading }
+}
+
 if (stage === 'design') {
   // A story is cut into tasks, an epic into stories, before anything is measured or
   // written. The cut is read by a person at the gate; nothing here decides what a task
@@ -749,4 +915,4 @@ if (stage === 'evidence') {
                                            environment: { raised: [], taken_down: true } } }
 }
 
-throw new Error(`unknown stage \`${stage}\` — deliver, incident, design, measure, write, tasks or evidence`)
+throw new Error(`unknown stage \`${stage}\` — deliver, incident, resolve, design, measure, write, tasks or evidence`)

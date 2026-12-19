@@ -680,6 +680,219 @@
           ]
         }
       }
+    },
+    "resolution": {
+      "description": "a round that answers a review made elsewhere, only: one entry per thread that review opened, in its order, each with ONE answer from a closed set, what the one independent reader said of it, and the reply as it will be posted. Read by deliver_judge(): a thread with no answer, a fix with neither test nor reason, a refutation with no address, answers nobody read, a defect the reader showed surviving, or something that worked and broke, and the round does not stand.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "threads",
+        "read",
+        "regressions",
+        "follow_ups"
+      ],
+      "properties": {
+        "threads": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "where",
+              "outcome",
+              "what",
+              "address",
+              "test",
+              "no_test_because",
+              "siblings",
+              "follow_up",
+              "question",
+              "reply",
+              "reading"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "where": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "where the review anchored the thread"
+              },
+              "outcome": {
+                "enum": [
+                  "fixed",
+                  "refuted",
+                  "deferred",
+                  "needs_person",
+                  null
+                ],
+                "description": "null is a thread the resolver left out: the round does not stand"
+              },
+              "what": {
+                "type": "string",
+                "description": "what was done, or why nothing was, in one sentence"
+              },
+              "address": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "file:line — where the fix is, or where the code shows the thread does not hold"
+              },
+              "test": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "the test that goes red without the fix, named as the runner prints it"
+              },
+              "no_test_because": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "why a fix carries no test: a rename, a dead line, a document"
+              },
+              "siblings": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "where the same defect was searched for, and what was found there"
+              },
+              "follow_up": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": false,
+                "required": [
+                  "what",
+                  "where"
+                ],
+                "properties": {
+                  "what": {
+                    "type": "string"
+                  },
+                  "where": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "question": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "what a person decides, for a thread that is a person's"
+              },
+              "reply": {
+                "type": "string",
+                "description": "the reply to the thread, in the installation's language, as it will be posted"
+              },
+              "red_on_base": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "whether the script read this fix's test red on the base; null when that run did not happen"
+              },
+              "reading": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": false,
+                "required": [
+                  "verdict",
+                  "reason",
+                  "where"
+                ],
+                "properties": {
+                  "verdict": {
+                    "enum": [
+                      "answered",
+                      "not_answered",
+                      "uncertain"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "where": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "read": {
+          "type": "boolean",
+          "description": "whether the independent reader answered at all"
+        },
+        "regressions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "what",
+              "where"
+            ],
+            "properties": {
+              "what": {
+                "type": "string"
+              },
+              "where": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "follow_ups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "what",
+              "where",
+              "by"
+            ],
+            "properties": {
+              "what": {
+                "type": "string"
+              },
+              "where": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "by": {
+                "enum": [
+                  "resolver",
+                  "reader"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {

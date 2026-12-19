@@ -108,6 +108,12 @@ deliver:
     incident_not_read: 'nobody read the fix — an incident is read once, by a reader who did not write it'
     incident_does_not_resolve: 'the reader showed the symptom survives the fix — {reason} ({where})'
     incident_regresses: 'the reader showed the fix breaks what worked — {reason} ({where})'
+    resolution_unanswered: 'threads with no answer: {threads}. Every thread gets one — fixed, refuted, deferred or a person''s'
+    resolution_fix_unproven: 'fixed with no test and no reason for none: {threads}'
+    resolution_refuted_no_address: 'refuted with no address in the code: {threads}'
+    resolution_not_read: 'nobody read the answers: fixes and refutations are read once, by someone who did not write them'
+    resolution_not_answered: 'the reader showed the defect survives its answer — {threads}'
+    resolution_regresses: 'the reader showed the round breaks what worked — {where}'
     suite_incomplete: 'the suite ran {executed} of {predicted} — not green'
     progress_not_declared: 'the suite ran, but nothing counted it. The profile names no `checks.suite.progress_pattern`.'
     suite_not_run: 'the suite did not run: {reason}'
@@ -138,6 +144,11 @@ deliver:
     help_findings: 'with --fix, the finding ids a person chose, comma-separated, whatever their severity'
     help_answers_review: 'the item answers a review made outside this harness: written on --branch from its head, read by a sceptic'
     answers_review_needs_branch: '--answers-review writes on the branch the outside review read: say which with --branch.'
+    help_threads: 'the open threads of a review made elsewhere (JSON): each gets one answer, on --branch'
+    threads_invalid: '`{path}` is not a list of threads: {reason}'
+    threads_repeated: 'the same id twice: {ids}'
+    threads_or_fix: '--threads answers a review made elsewhere; --fix answers this harness''s own. One or the other.'
+    threads_shape_ignored: 'a round of answers takes no shape: it is written as `bug`, with no plan and no gate'
     fix_needs_branch: 'the review''s origin is `{origin}`, not a branch — pass --branch'
     continue_needs_branch: '--continue writes on a branch that already exists — pass --branch'
     stage_return_missing: '{path} is a deliver workflow return without `{field}` — is it the right stage''s file?'
@@ -159,6 +170,14 @@ deliver:
   next: 'next, by a person: {command}'
   incident:
     next: 'push `{branch}` and open the proposal — a person''s. A full review reads it after, never before: {review}'
+  resolution:
+    next: 'push `{branch}` and post the replies of replies.json — both a person''s. The proposal''s pipeline runs the whole suite'
+  outcome:
+    fixed: fixed
+    refuted: refuted
+    deferred: deferred
+    needs_person: 'a person''s'
+    none: NO ANSWER
   not_assessable:
     no_delivery_block: 'profile `{repo}` has no `delivery:` block — run `{command}` and confirm it'
     mutation_not_applied: 'the mutation could not be applied at {file}:{line} — {reason}'
@@ -197,6 +216,17 @@ deliver:
     reading_none: 'nobody read the fix'
     verify: 'CHECK IN PRODUCTION — how the symptom is seen gone after the deploy'
     follow_ups: 'AFTER THE INCIDENT — seen and left out: an item of its own, never a reason this one waited'
+    threads: THREADS
+    threads_yours: 'YOURS TO DECIDE — a business rule, or the item says otherwise: nothing was written for these'
+    thread_proof: proof
+    thread_siblings: siblings
+    thread_follow_up: follow-up
+    thread_reply: reply
+    red_on_base_yes: red on the base
+    red_on_base_no: NOT read red on the base
+    no_test: 'no test — {reason}'
+    regression: BROKE WHAT WORKED
+    follow_ups_resolution: 'AFTER THIS ROUND — seen and left out: an item of its own, never a line of this round'
     skipped: SKIPPED
     measured: MEASURED
   record:
@@ -209,6 +239,7 @@ deliver:
     kind: 'kind `{kind}` is not in the profile — it accepts: {kinds}'
   warning:
     whole_suite_not_run: 'whole suite not run here: an incident is checked by the tests it touched. The rest is the proposal''s pipeline'
+    whole_suite_is_the_pipeline_s: 'whole suite not run here: a round of answers is checked by the tests it touched. The rest is the proposal''s pipeline'
     budget_exceeded: 'over the budget, declared and not a stop: {files} files and {lines} lines; the profile sets {max_files} and {max_lines}'
     outside_scope: 'outside the scope, not a stop — unnamed by the measurement, or outside this kind''s roots: {paths}'
 delta:

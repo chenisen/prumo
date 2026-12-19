@@ -29,6 +29,14 @@ a delivery is the invocation of `task-review`, printed and never run.
 An `incident` is the one shape that does not wait for that review: production is failing,
 so it is diagnosed, fixed and read by one independent reader in a single workflow call,
 checked by the tests it touched, and handed to a person with its root cause on top.
+
+    deliver.py prepare  --repo R --item C --item-file ITEM.md --branch B --threads T.json
+
+A `resolve` round answers the open threads of a review made elsewhere, on the branch that
+review read: each thread gets ONE answer from a closed set — fixed, refuted, deferred or
+a person's — one reader who did not write them reads the fixes and the refutations, and
+the report is a line per thread with the reply ready. The push and the replies are a
+person's.
 """
 from __future__ import annotations
 
@@ -95,6 +103,11 @@ def deliver_judge(record: dict, profile: dict) -> dict:
     incident = record.get("incident")
     if incident is not None:
         out["next"] = t("deliver.incident.next", branch=record["branch"]["name"], review=out["next"])
+    # A round that answers a review ends where that review is: at a person's push and at
+    # the replies, written and not posted.
+    resolution = record.get("resolution")
+    if resolution is not None:
+        out["next"] = t("deliver.resolution.next", branch=record["branch"]["name"])
 
     kinds = list(block.get("kinds") or [])
     kind = record["item"]["kind"]
@@ -123,6 +136,18 @@ def deliver_judge(record: dict, profile: dict) -> dict:
     # born at patched where it shows, and the next incident is the same one.
     if incident is not None and not (incident.get("root_cause") or {}).get("where"):
         return stop(BLOCKED, t("deliver.blocked.incident_no_root_cause"), "person")
+    # Every thread has ONE answer, and each kind of answer carries what makes it one: a
+    # fix its test or the reason it has none, a refutation its address. These are read
+    # before any suite: a round that left a thread out is not a round to measure.
+    if resolution is not None:
+        held = resolution_incomplete(resolution)
+        if held:
+            return stop(BLOCKED, held, "author")
+        if not (record.get("diff") or {}).get("files"):
+            # Nothing was written — every thread was refuted, deferred or a person's.
+            # There is no suite to run over no change; the reading still decides.
+            held = resolution_held_by_reading(resolution)
+            return stop(BLOCKED, held, "author") if held else out
 
     # A refactor with nothing standing guard has no proof to preserve, and the suite
     # never ran for it: the stop is the person's, before "the suite did not run".
@@ -160,7 +185,9 @@ def deliver_judge(record: dict, profile: dict) -> dict:
     if red and red.get("result") not in ("red", "partial"):
         return stop(BLOCKED, t("deliver.blocked.test_not_red_on_base", test=red["test"]),
                     "author")
-    if kind == "behaviour-change" and not red:
+    # A round of answers may hold no behaviour at all — a rename, a dead line, a document.
+    # Where a thread's fix names a test, that test is what was read red on the base.
+    if kind == "behaviour-change" and not red and resolution is None:
         return stop(BLOCKED, t("deliver.blocked.no_red_on_base"), "author")
     guarding = proof.get("guarding")
     if kind == "refactor":
@@ -197,6 +224,11 @@ def deliver_judge(record: dict, profile: dict) -> dict:
                                    reason=reading.get("reason", ""),
                                    where=evidence_addresses(reading) or "?"), "author")
 
+    if resolution is not None:
+        held = resolution_held_by_reading(resolution)
+        if held:
+            return stop(BLOCKED, held, "author")
+
     lint = record.get("lint") or {}
     if lint.get("state") == "red":
         return stop(BLOCKED, t("deliver.blocked.lint_red", reason=lint.get("reason", "")), "author")
@@ -204,6 +236,107 @@ def deliver_judge(record: dict, profile: dict) -> dict:
 
 
 INCIDENT_HOLDS = ("does_not_resolve", "regresses")
+
+# --- a round that answers a review -------------------------------------------------------
+#
+# One week of 2026-12: the answers to an outside review were written by hand, at the
+# address each thread named, and a third of what the next round of that review raised
+# was born in them. A `resolve` round gives every thread one answer from a closed set,
+# and one reader who did not write them reads the fixes and the refutations before a
+# person pushes. Like an incident, exactly two readings hold it, each with an address.
+OUTCOMES = ("fixed", "refuted", "deferred", "needs_person")
+READ_OUTCOMES = ("fixed", "refuted")          # the answers that claim something of the code
+
+
+def resolution_incomplete(resolution: dict) -> str | None:
+    """Why the round is not a round yet, or None. Pure: the record in, a sentence out."""
+    threads = resolution.get("threads") or []
+    silent = [x["id"] for x in threads if x.get("outcome") not in OUTCOMES]
+    if silent:
+        return t("deliver.blocked.resolution_unanswered", threads=", ".join(silent))
+    unproven = [x["id"] for x in threads if x["outcome"] == "fixed"
+                and not x.get("test") and not x.get("no_test_because")]
+    if unproven:
+        return t("deliver.blocked.resolution_fix_unproven", threads=", ".join(unproven))
+    homeless = [x["id"] for x in threads if x["outcome"] == "refuted" and not x.get("address")]
+    if homeless:
+        return t("deliver.blocked.resolution_refuted_no_address", threads=", ".join(homeless))
+    return None
+
+
+def resolution_held_by_reading(resolution: dict) -> str | None:
+    """The one reading, as the judge takes it: a thread whose defect survives its answer,
+    or something that worked and no longer does. A doubt is shown and holds nothing; a
+    round with a fix or a refutation nobody read does not stand."""
+    threads = resolution.get("threads") or []
+    to_read = [x for x in threads if x.get("outcome") in READ_OUTCOMES]
+    if not to_read:
+        return None
+    if not resolution.get("read"):
+        return t("deliver.blocked.resolution_not_read")
+    survive = [x for x in to_read if (x.get("reading") or {}).get("verdict") == "not_answered"]
+    if survive:
+        return t("deliver.blocked.resolution_not_answered", threads="; ".join(
+            f"{x['id']} ({x['reading'].get('where') or '?'})" for x in survive))
+    broke = resolution.get("regressions") or []
+    if broke:
+        return t("deliver.blocked.resolution_regresses", where="; ".join(
+            f"{b['what']} ({b.get('where') or '?'})" for b in broke))
+    return None
+
+
+def resolution_record(threads: list[dict], told: dict | None, reading: dict | None) -> dict:
+    """What a round of answers says about itself, as the record holds it: one entry per
+    thread the review opened — in the review's order, whatever the resolver returned —
+    with its answer, what the reader said of it, and the reply as it will be posted.
+    A thread the resolver left out is there with no outcome: the judge reads the gap."""
+    told, reading = told or {}, reading or {}
+    answers = {str(a.get("id")): a for a in told.get("threads") or []}
+    read = {str(r.get("id")): r for r in reading.get("threads") or []}
+    out = []
+    for thread in threads:
+        a, r = answers.get(thread["id"]) or {}, read.get(thread["id"])
+        outcome = a.get("outcome") if a.get("outcome") in OUTCOMES else None
+        out.append({
+            "id": thread["id"], "where": thread.get("where") or None, "outcome": outcome,
+            "what": a.get("what") or "", "address": a.get("address") or None,
+            "test": a.get("test") or None, "no_test_because": a.get("no_test_because") or None,
+            "siblings": [x for x in a.get("siblings") or [] if x],
+            "follow_up": a.get("follow_up") or None, "question": a.get("question") or None,
+            "reply": a.get("reply") or "",
+            "reading": ({"verdict": r["verdict"], "reason": r.get("reason") or "",
+                         "where": r.get("where") or None}
+                        if r and r.get("verdict") and outcome in READ_OUTCOMES else None),
+        })
+    follow = [{"what": f.get("what") or "", "where": f.get("where") or None, "by": who}
+              for who, source in (("resolver", told), ("reader", reading))
+              for f in source.get("follow_ups") or [] if f.get("what")]
+    return {"threads": out, "read": reading.get("threads") is not None,
+            "regressions": [{"what": b.get("what") or "", "where": b.get("where") or None}
+                            for b in reading.get("regressions") or [] if b.get("what")],
+            "follow_ups": follow}
+
+
+def read_threads(path: str, package: pathlib.Path) -> list[dict]:
+    """The review's open threads, as the conductor read them from the forge — this harness
+    calls no forge. Validated, refused when two share an id, kept in the package."""
+    import jsonschema
+    source = pathlib.Path(path)
+    if not source.is_file():
+        raise UsageError(t("review.reading_missing", path=path))
+    try:
+        threads = json.loads(source.read_text(encoding="utf-8"))
+        jsonschema.validate(threads, read_json(ROOT.parent / "schemas" / "threads.schema.json"))
+    except (ValueError, jsonschema.ValidationError) as e:
+        raise UsageError(t("deliver.cli.threads_invalid", path=path,
+                           reason=str(getattr(e, "message", e)).splitlines()[0]))
+    ids = [x["id"] for x in threads]
+    twice = sorted({i for i in ids if ids.count(i) > 1})
+    if twice:
+        raise UsageError(t("deliver.cli.threads_invalid", path=path,
+                           reason=t("deliver.cli.threads_repeated", ids=", ".join(twice))))
+    write_json(package / "threads.json", threads)
+    return threads
 
 
 def evidence_addresses(reading: dict) -> str:
@@ -814,7 +947,11 @@ def prepare(args) -> int:
     # answer had no door here: `--fix` takes this harness's own review package and
     # nothing else, so the answers were written by hand, read by nobody, and a third of
     # what the outside review raised next sat on them.
-    outside = bool(getattr(args, "answers_review", False)) and not fix
+    # `--threads` is that answer with its threads named one by one: the objective door.
+    threads_file = getattr(args, "threads", None)
+    if threads_file and fix:
+        raise UsageError(t("deliver.cli.threads_or_fix"))
+    outside = (bool(getattr(args, "answers_review", False)) or bool(threads_file)) and not fix
     if outside:
         continuing = True
     if continuing and not args.branch:
@@ -839,6 +976,14 @@ def prepare(args) -> int:
         (package / "item.md").write_text(text, encoding="utf-8")
     else:
         read_item(args.item_file, package)
+    threads = read_threads(threads_file, package) if threads_file else None
+    if threads is not None:
+        # A round of answers is not an item of a shape of its own: it is written on the
+        # branch of one already delivered, whatever shape that item had. It buys what a
+        # bug buys — no plan, no gate, the profile's budget — and its stage is `resolve`.
+        if (getattr(args, "shape", None) or "bug") != "bug" or getattr(args, "type", None):
+            print(t("deliver.cli.threads_shape_ignored"))
+        args.shape, args.type = "bug", None
     related = read_related(getattr(args, "related_file", None), package)
 
     _py("preflight.py", "--repo", args.repo, "--package", str(package),
@@ -959,6 +1104,8 @@ def prepare(args) -> int:
         "previous_head": man["head_sha"],
         "delivery": block,
     }
+    if threads is not None:
+        manifest["resolves"] = len(threads)
     write_json(package / "deliver-manifest.json", manifest)
 
     mark(package, workdir, branch=name)
@@ -977,6 +1124,8 @@ def prepare(args) -> int:
         "evidence_dir": str(dir_reports() / args.repo / f"{args.item}-deliver" / "evidence"),
         "inline": {"item.md": item_text, "profile.yml": profile_extract(profile, package),
                    **({"related.md": related} if related else {}),
+                   **({"threads.json": json.dumps(threads, ensure_ascii=False, indent=1)}
+                      if threads is not None else {}),
                    **learned_inline(args.repo)},
     })
     print("\n" + t("review.package_ready", path=package))
@@ -984,7 +1133,10 @@ def prepare(args) -> int:
     print(f"  {t('deliver.report.shape').lower()}: {shape} · {rules['plan']}"
           + (t("deliver.cli.plan_gate") if rules["gate"] else ""))
     print("\n" + t("review.invoke_workflow") + "\n")
-    if shape == "story":
+    if threads is not None:
+        print(_invocation(package, "resolve"))
+        print("\n" + t("deliver.cli.then_conclude", path=package))
+    elif shape == "story":
         print(_invocation(package, "design"))
         print(f"deliver.py plan --package {package} --design <the file its return was saved to>")
     elif rules["gate"]:
@@ -1405,6 +1557,20 @@ def conclude(args) -> int:
             write_json(kept_incident, told)
         incident = incident_record(told["incident"], told["reading"])
 
+    resolution = None
+    if man.get("resolves"):
+        # Kept beside the package, like an incident's: a conclude run again without the
+        # workflow's file still says what each thread was answered.
+        kept_resolution = package / "resolution.json"
+        told = {"resolution": stage_return(result, "resolution", optional=True) if result else None,
+                "reading": stage_return(result, "reading", optional=True) if result else None}
+        if told["resolution"] is None and kept_resolution.exists():
+            told = read_json(kept_resolution)
+        else:
+            write_json(kept_resolution, told)
+        resolution = resolution_record(read_json(package / "threads.json"),
+                                       told["resolution"], told["reading"])
+
     premises = measure.get("premises") or []
     allowed = list(measure.get("files") or []) + list(written.get("files") or [])
     generated = list(block.get("generated") or [])
@@ -1457,7 +1623,10 @@ def conclude(args) -> int:
     # An incident is checked by the tests it touched whatever landed: the whole suite is
     # the proposal's pipeline's. The first one delivered here lost forty-five minutes to a
     # base whose whole suite did not load, with its own tests green all along.
-    scope = "focused" if (size["size"] == "small" or checked_by_touched_tests(shape)) and by_files else "whole"
+    # So is a round that answers a review: the proposal is open, and its pipeline runs the
+    # whole suite on the push this round ends at.
+    touched_only = checked_by_touched_tests(shape) or resolution is not None
+    scope = "focused" if (size["size"] == "small" or touched_only) and by_files else "whole"
 
     from evidence import compare_reds, red_names, progress
     central_failed = any(p["central"] and p["state"] == "fails" for p in premises)
@@ -1515,7 +1684,9 @@ def conclude(args) -> int:
         # green when nothing did, which is a test that passes without the change.
         proving = list(measure.get("proving_tests") or [])
         production = production_files(files, block)
-        if kind == "behaviour-change" and production and changed_tests:
+        # In a round of answers, only a thread whose fix names a test has something to
+        # read red: a rename or a dead line changes tests that were never red.
+        if kind == "behaviour-change" and production and changed_tests and (resolution is None or proving):
             with with_base_versions(workdir, man["base"]["sha"], production):
                 r = run_suite(profile, workdir, package, "base-with-test",
                               tests=changed_tests if check.get("files_command") else None)
@@ -1598,6 +1769,18 @@ def conclude(args) -> int:
         record["incident"] = incident
         if scope == "focused":
             record["warnings"].append(t("deliver.warning.whole_suite_not_run"))
+    if resolution is not None:
+        # Which fix's test was read red on the base, thread by thread: the proof of a
+        # batch is not one sentence over all of it.
+        read_red = red_on_base or {}
+        for x in resolution["threads"]:
+            if x["outcome"] == "fixed" and x.get("test"):
+                x["red_on_base"] = (None if read_red.get("result") in (None, "not_run")
+                                    else x["test"] not in (read_red.get("missing") or [])
+                                    and read_red.get("result") != "green")
+        record["resolution"] = resolution
+        if scope == "focused" and files:
+            record["warnings"].append(t("deliver.warning.whole_suite_is_the_pipeline_s"))
     import jsonschema
     jsonschema.validate(record, read_json(ROOT.parent / "schemas" / "delivery.schema.json"))
     record.update(deliver_judge(record, profile))
@@ -1618,6 +1801,11 @@ def conclude(args) -> int:
     record["branch"]["sha"] = git(workdir, "rev-parse", "HEAD")
 
     write_json(package / "delivery.json", record)
+    if resolution is not None and record["state"] == DELIVERED:
+        # The replies, ready and NOT posted: the conductor posts each with a person's
+        # word, and the commit they cite is the one the script just made.
+        write_json(package / "replies.json", replies_of(resolution, record["branch"]["sha"],
+                                                        bool(files)))
     if record["state"] == BLOCKED and record.get("owner") == "author":
         reds = list(baseline["new_reds"] or [])
         carry(package, measure=None if story else measure,
@@ -1630,7 +1818,8 @@ def conclude(args) -> int:
     again = None
     if record["state"] == BLOCKED and record.get("owner") == "author":
         again = _invocation(package, "tasks" if story else
-                            "incident" if incident is not None else "write")
+                            "incident" if incident is not None else
+                            "resolve" if resolution is not None else "write")
     elif record["state"] == DELIVERED and block.get("evidence"):
         stage_script(package, "evidence")
     report = render(record, mutations)
@@ -1755,6 +1944,7 @@ def sceptic_owed(record: dict) -> bool:
     return (record.get("state") == DELIVERED
             and (record.get("size") or {}).get("size") == "standard"
             and record.get("incident") is None          # an incident has its reader instead
+            and record.get("resolution") is None        # and so has a round of answers
             and not (record.get("proof") or {}).get("refutation"))
 
 
@@ -1778,7 +1968,10 @@ def render(record: dict, mutations: list[dict]) -> str:
     incident = record.get("incident")
     if incident is not None:
         lines += [""] + render_incident(incident)
-    if record["premises"] or incident is None:
+    resolution = record.get("resolution")
+    if resolution is not None:
+        lines += [""] + render_resolution(resolution)
+    if record["premises"] or (incident is None and resolution is None):
         lines += ["", L("premises")]
     for p in record["premises"] or []:
         lines.append(f"{SYMBOL[p['state']]} {p['text']} — {p.get('evidence') or '?'}")
@@ -1829,6 +2022,8 @@ def render(record: dict, mutations: list[dict]) -> str:
         lines += ["", L("skipped") + " — " + measured.get("note", "")] + [f"? {s}" for s in record["skipped"]]
     if incident is not None:
         lines += render_after_the_incident(incident)
+    if resolution is not None:
+        lines += render_after_the_resolution(resolution)
     lines += ["", f"{L('next'):9}{record['next']}", ""]
     return "\n".join(lines)
 
@@ -1858,6 +2053,81 @@ def render_incident(incident: dict) -> list[str]:
     if where and reading["verdict"] != "resolves":
         lines.append(f"{'':9}{where}")
     return lines
+
+
+OUTCOME_SYMBOL = {"fixed": "holds", "refuted": "holds", "deferred": "not_assessable",
+                  "needs_person": "not_assessable", None: "fails"}
+
+
+def render_resolution(resolution: dict) -> list[str]:
+    """The top of a round of answers: one line per thread of the review, in its order —
+    the answer, its address, its proof, what the reader said — with what is a person's
+    first. No prose: the reply each thread gets is the line under it."""
+    L = lambda key: t(f"deliver.report.{key}")  # noqa: E731
+    threads = resolution.get("threads") or []
+    counts = {o: sum(1 for x in threads if x.get("outcome") == o) for o in OUTCOMES}
+    lines = [f"{L('threads'):9}{len(threads)} · " + " · ".join(
+        f"{n} {t('deliver.outcome.' + o)}" for o, n in counts.items() if n)]
+    yours = [x for x in threads if x.get("outcome") == "needs_person"]
+    if yours:
+        lines += ["", L("threads_yours")]
+        lines += [f"  {x['id']}  {x.get('question') or x.get('what') or '?'}" for x in yours]
+    lines.append("")
+    for x in threads:
+        outcome = x.get("outcome")
+        reading = x.get("reading") or {}
+        held = reading.get("verdict") == "not_answered"
+        mark = SYMBOL["fails" if held else OUTCOME_SYMBOL[outcome]]
+        head = (f"{mark} {x['id']}  {t('deliver.outcome.' + outcome) if outcome else t('deliver.outcome.none')}"
+                + (f" · {x['where']}" if x.get("where") else ""))
+        lines.append(head)
+        if x.get("what"):
+            lines.append(f"    {x['what']}" + (f" — {x['address']}" if x.get("address") else ""))
+        if outcome == "fixed":
+            proof = (f"{x['test']}" + ("" if x.get("red_on_base") is None else
+                                       f" · {t('deliver.report.red_on_base_' + ('yes' if x['red_on_base'] else 'no'))}")
+                     if x.get("test") else t("deliver.report.no_test", reason=x.get("no_test_because") or "?"))
+            lines.append(f"    {L('thread_proof')}: {proof}")
+            if x.get("siblings"):
+                lines.append(f"    {L('thread_siblings')}: {'; '.join(x['siblings'])}")
+        if outcome == "deferred" and x.get("follow_up"):
+            f = x["follow_up"]
+            lines.append(f"    {L('thread_follow_up')}: {f.get('what') or '?'}"
+                         + (f" — {f['where']}" if f.get("where") else ""))
+        if reading:
+            lines.append(f"    {L('reading')}: {reading['verdict']} — {reading.get('reason', '')}"
+                         + (f" ({reading['where']})" if reading.get("where") else ""))
+        if x.get("reply"):
+            lines.append(f"    {L('thread_reply')}: {x['reply']}")
+    if any(x.get("outcome") in READ_OUTCOMES for x in threads) and not resolution.get("read"):
+        lines.append(f"{L('reading'):9}{SYMBOL['not_assessable']} {t('deliver.report.reading_none')}")
+    for b in resolution.get("regressions") or []:
+        lines.append(f"{SYMBOL['fails']} {t('deliver.report.regression')}: {b['what']}"
+                     + (f" — {b['where']}" if b.get("where") else ""))
+    return lines
+
+
+def render_after_the_resolution(resolution: dict) -> list[str]:
+    """What both agents saw and left out — an item of its own, never a line of this
+    round: a point written on the way to another was where the next round's blockers
+    were born."""
+    if not resolution.get("follow_ups"):
+        return []
+    return ["", t("deliver.report.follow_ups_resolution")] + [
+        f"  {f['what']}" + (f" — {f['where']}" if f.get("where") else "") + f" ({f['by']})"
+        for f in resolution["follow_ups"]]
+
+
+def replies_of(resolution: dict, commit: str, wrote: bool) -> list[dict]:
+    """One reply per thread, as it will be posted — the answer's own words, and the
+    commit only where a commit answers. `close` is a suggestion: a fix that was read
+    closes its thread; a refutation, a deferral and a question wait for whoever opened it."""
+    return [{"thread": x["id"], "outcome": x["outcome"], "reply": x.get("reply") or "",
+             "commit": commit if wrote and x["outcome"] == "fixed" else None,
+             "close": x["outcome"] == "fixed",
+             "follow_up": x.get("follow_up") if x["outcome"] == "deferred" else None,
+             "question": x.get("question") if x["outcome"] == "needs_person" else None}
+            for x in resolution.get("threads") or []]
 
 
 def render_after_the_incident(incident: dict) -> list[str]:
@@ -1892,6 +2162,7 @@ def main() -> int:
                    help="write the item on --branch, which already holds a delivery; its head is the base")
     a.add_argument("--answers-review", dest="answers_review", action="store_true",
                    help=t("deliver.cli.help_answers_review"))
+    a.add_argument("--threads", help=t("deliver.cli.help_threads"))
     a.add_argument("--shape", choices=sorted(SHAPES), help="the item's shape; or --type")
     a.add_argument("--type", help="the tracker's type name, mapped by prumo.yml `tracker.shapes`")
     pl = sub.add_parser("plan")

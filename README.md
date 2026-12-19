@@ -49,7 +49,7 @@ what is judgement.
 | | |
 |---|---|
 | **Python scripts** | Resolve the base, assemble the package, triage the risk, judge; cut the worktree, check what landed once, hand over. No dependency beyond `yaml` and `jsonschema`. Both judges are pure functions: same input, same answer. |
-| **18 agents** | One question each. Eleven read-only for the review — eight reviewers of one axis, one of them reading the change as the person who will use the interface, a criteria extractor, a manual-verification planner, and a **sceptical verifier** that tries to *refute* every finding without having seen the reasoning behind it. Five for the delivery — a surveyor that measures, a **writer with a shell** that edits the code and runs the tests it touches, a sceptic that never saw the writer, a planner that cuts a story into tasks, and a collector that shows a finished delivery. Two for an incident — a **fixer** that goes from the symptom to its root cause and fixes it there, and a reader that never saw the fixer. |
+| **20 agents** | One question each. Eleven read-only for the review — eight reviewers of one axis, one of them reading the change as the person who will use the interface, a criteria extractor, a manual-verification planner, and a **sceptical verifier** that tries to *refute* every finding without having seen the reasoning behind it. Five for the delivery — a surveyor that measures, a **writer with a shell** that edits the code and runs the tests it touches, a sceptic that never saw the writer, a planner that cuts a story into tasks, and a collector that shows a finished delivery. Two for an incident — a **fixer** that goes from the symptom to its root cause and fixes it there, and a reader that never saw the fixer. Two for a review made elsewhere — a **resolver** that gives every open thread one answer from a closed set, and a reader that never saw the resolver. |
 | **A person on the screen** | A delivery that changed a screen is held, by default, until a person walks it along the steps the usability reader wrote — or waives it for that delivery, with a reason. Recorded with `review.py walkthrough`; the review is judged again, never run again. |
 | **4 knowledge skills** | What the reviewers load to read a diff: five axes, OWASP/ASVS, personal data, interface usability. Neutral of language, framework and project. |
 | **18 risk classes** | A guardrail has three states — `fired`, `did_not_fire`, `not_assessable`. |
@@ -101,12 +101,14 @@ prumo/
 │   ├── setup.py                 writes a prumo.yml: asks five things, measures the rest
 │   └── tests/                   the suite: unittest, both discovery modes collect the same
 │
-├── agents/                      THE LEAVES — 18 prompts: 11 read-only for the review; a surveyor,
+├── agents/                      THE LEAVES — 20 prompts: 11 read-only for the review; a surveyor,
 │                                a writer with a shell, a sceptic, a planner, an evidence collector;
-│                                a fixer and a reader for an incident
+│                                a fixer and a reader for an incident; a resolver and a
+│                                reader for the threads of a review made elsewhere
 ├── skills/
 │   ├── task-review/SKILL.md     what Claude Code loads as `/prumo:task-review`
 │   ├── deliver/SKILL.md         the delivery's twelve rules and its sequence
+│   ├── resolve/SKILL.md         the open threads of an outside review, one answer each
 │   ├── run/SKILL.md             the route, closed to the model
 │   ├── approve/SKILL.md         a person's approval of a plan, closed to the model
 │   ├── five-axis-review/        correctness, readability, architecture, security, performance
@@ -142,7 +144,7 @@ Four steps, and the second writes itself.
 
 ### 1. Install the plugin (Claude Code)
 
-The eighteen agents, the skills, the two workflows and the hook travel with the
+The twenty agents, the skills, the two workflows and the hook travel with the
 plugin. You copy nothing into `.claude/agents/`, you edit no `settings.json`, you
 register no hook by hand:
 
@@ -160,8 +162,8 @@ What that registers:
 
 | What | How it shows up |
 |---|---|
-| the skills | `/prumo:task-review <item url>`, `/prumo:deliver`, and `/prumo:run` / `/prumo:approve` (a person's, closed to the model) |
-| the 18 agents | `prumo:scope-coherence-reviewer`, `prumo:change-writer`, `prumo:finding-verifier`, … |
+| the skills | `/prumo:task-review <item url>`, `/prumo:deliver`, `/prumo:resolve`, and `/prumo:run` / `/prumo:approve` (a person's, closed to the model) |
+| the 20 agents | `prumo:scope-coherence-reviewer`, `prumo:change-writer`, `prumo:finding-verifier`, … |
 | the knowledge skills | loaded by the reviewers, not invoked by hand |
 | the two workflows | `prumo:task-review` and `prumo:deliver`, invoked by their skills |
 | the `PreToolUse` hook | from `hooks/hooks.json` |
@@ -497,14 +499,43 @@ correctness, domain and scope, the delivery's sceptic and the incident reader ea
 the same search for their own question. A design names in `beyond_item` every criterion
 it decided that the item does not state, and the plan prints those apart.
 
-### An answer to a review made elsewhere
+### An answer to a review made elsewhere: `resolve`
 
-`deliver.py prepare --answers-review --branch B` delivers the answers to a review this
-harness did not write — a reviewer's threads on the proposal. It is a fix round on the
-reviewed branch: the writer is told to name the kind of each defect and search for its
-siblings, to give every new branch, state and refusal a test of its own, and to leave
-unwritten what the review set aside for later; the sceptic reads it once, looking for the
-sibling the fix did not reach, before anything is pushed.
+A reviewer outside this harness left threads on the proposal. `/prumo:resolve` answers
+them in **one round**, on the branch that review read, and each thread gets exactly one
+answer from a closed set:
+
+| Answer | It carries | Code changes |
+|---|---|---|
+| `fixed` | the address, the test that goes red without the fix — or why it has none — and the siblings searched | yes |
+| `refuted` | the `file:line` that shows the thread does not hold | no |
+| `deferred` | what the follow-up item would do: the reviewer set it aside, or it is beyond the item | no |
+| `needs_person` | the question: a business rule, or a criterion the item states the other way | no |
+
+Three commands, and one stop at the end:
+
+```
+deliver.py prepare --repo R --item C --item-file ITEM.md --branch B --threads THREADS.json
+Workflow({scriptPath: '<package>/workflow-resolve.js'})
+deliver.py conclude --package P --result <the workflow's return>
+```
+
+No plan and no gate: the reviewer already said where to look. A `review-resolver` with a
+shell answers every thread; a `resolution-reader` that is told which answer each thread
+got and nothing of why reads the fixes and the refutations. `conclude` runs the tests the
+round touched — the whole suite is the proposal's pipeline's — and the judge holds the
+round on a short list, each with an address: a thread with no answer, a fix with neither
+test nor reason, a refutation with no address, answers nobody read, a defect the reader
+showed surviving its answer (a sibling the fix did not reach is such a path), something
+that worked and broke, a named test that is not red on the round's base.
+
+The report is one line per thread — what is a person's first — and `replies.json` holds
+each reply ready, with the commit only where a commit answers. **The push and the replies
+are a person's**: this harness calls no forge. The threads reach it as a file the
+conductor wrote (`schemas/threads.schema.json`), verbatim.
+
+`--answers-review` without `--threads` is the same round for a review that came as
+prose: it goes through the measured delivery, read by the sceptic.
 
 ### How this method changes
 
@@ -652,7 +683,7 @@ red on the base's files and green on the writer's, the changed test files only �
 proved by the existing tests that guard it staying green, and refused outright when none
 stands guard. An `author_fix` route a review opened is a `behaviour-change`
 delivered with `--fix`, on the reviewed branch, against its head; the answer to a review
-made outside the harness goes the same way, with `--answers-review`. The writer of every
+made outside the harness is a `resolve` round, with `--threads`. The writer of every
 delivery reads what earlier reviews learned of the repository, when there is any. A kind the profile
 does not list is `unsupported`, and the run stops rather than improvises.
 

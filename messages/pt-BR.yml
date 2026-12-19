@@ -112,6 +112,12 @@ deliver:
     incident_not_read: 'ninguém leu a correção — um incidente é lido uma vez, por um leitor que não a escreveu'
     incident_does_not_resolve: 'o leitor mostrou que o sintoma sobrevive à correção — {reason} ({where})'
     incident_regresses: 'o leitor mostrou que a correção quebra o que funcionava — {reason} ({where})'
+    resolution_unanswered: 'threads sem resposta: {threads}. Toda thread recebe uma — corrigida, refutada, adiada ou da pessoa'
+    resolution_fix_unproven: 'corrigida sem teste e sem o motivo de não ter: {threads}'
+    resolution_refuted_no_address: 'refutada sem endereço no código: {threads}'
+    resolution_not_read: 'ninguém leu as respostas: correção e refutação são lidas uma vez, por quem não as escreveu'
+    resolution_not_answered: 'o leitor mostrou que o defeito sobrevive à resposta — {threads}'
+    resolution_regresses: 'o leitor mostrou que a rodada quebra o que funcionava — {where}'
     suite_incomplete: 'a suíte executou {executed} de {predicted} — não é verde'
     progress_not_declared: 'a suíte rodou, mas ninguém a contou. O perfil não declara `checks.suite.progress_pattern`.'
     suite_not_run: 'a suíte não rodou: {reason}'
@@ -142,6 +148,11 @@ deliver:
     help_findings: 'com --fix, os ids de achado que a pessoa escolheu, separados por vírgula, de qualquer severidade'
     help_answers_review: 'o item responde a uma revisão de fora deste harness: escrito na --branch e lido por um cético'
     answers_review_needs_branch: '--answers-review escreve na branch que a revisão de fora leu: diga qual com --branch.'
+    help_threads: 'as threads abertas de uma revisão feita fora (JSON): cada uma recebe uma resposta, na --branch'
+    threads_invalid: '`{path}` não é uma lista de threads: {reason}'
+    threads_repeated: 'o mesmo id duas vezes: {ids}'
+    threads_or_fix: '--threads responde a uma revisão feita fora; --fix responde à deste harness. Um ou outro.'
+    threads_shape_ignored: 'rodada de respostas não tem forma: é escrita como `bug`, sem plano e sem portão'
     fix_needs_branch: 'a origem da revisão é `{origin}`, não uma branch — passe --branch'
     continue_needs_branch: '--continue escreve numa branch que já existe — passe --branch'
     stage_return_missing: '{path} é um retorno do workflow deliver sem `{field}` — é o arquivo da etapa certa?'
@@ -163,6 +174,14 @@ deliver:
   next: 'próximo, por uma pessoa: {command}'
   incident:
     next: 'push de `{branch}` e abertura da proposta, por uma pessoa. A revisão completa lê depois, nunca antes: {review}'
+  resolution:
+    next: 'envie `{branch}` e publique as respostas do replies.json — os dois são da pessoa. A pipeline da proposta roda a suíte inteira'
+  outcome:
+    fixed: corrigida
+    refuted: refutada
+    deferred: adiada
+    needs_person: da pessoa
+    none: SEM RESPOSTA
   not_assessable:
     no_delivery_block: 'perfil `{repo}` sem bloco `delivery:` — rode `{command}` e confirme'
     mutation_not_applied: 'a mutação não pôde ser aplicada em {file}:{line} — {reason}'
@@ -201,6 +220,17 @@ deliver:
     reading_none: 'ninguém leu a correção'
     verify: 'CONFERIR EM PRODUÇÃO — como ver que o sintoma sumiu depois do deploy'
     follow_ups: 'DEPOIS DO INCIDENTE — visto e deixado de fora: vira item próprio, nunca motivo para este esperar'
+    threads: THREADS
+    threads_yours: 'SUAS PARA DECIDIR — regra de negócio, ou o item diz outra coisa: nada foi escrito para estas'
+    thread_proof: prova
+    thread_siblings: irmãos
+    thread_follow_up: fica para depois
+    thread_reply: resposta
+    red_on_base_yes: vermelho na base
+    red_on_base_no: NÃO foi lido vermelho na base
+    no_test: 'sem teste — {reason}'
+    regression: QUEBROU O QUE FUNCIONAVA
+    follow_ups_resolution: 'DEPOIS DESTA RODADA — visto e deixado de fora: um item próprio, nunca uma linha desta rodada'
     skipped: PULADO
     measured: MEDIDO
   record:
@@ -213,6 +243,7 @@ deliver:
     kind: 'kind `{kind}` não está no perfil — ele aceita: {kinds}'
   warning:
     whole_suite_not_run: 'suíte inteira não rodou aqui: incidente é conferido pelos testes que tocou. O resto é da pipeline da proposta'
+    whole_suite_is_the_pipeline_s: 'suíte inteira não rodou aqui: rodada de respostas é conferida pelos testes tocados. O resto é da pipeline da proposta'
     budget_exceeded: 'acima do orçamento, declarado e sem travar: {files} arquivos e {lines} linhas; o perfil define {max_files} e {max_lines}'
     outside_scope: 'fora do escopo, sem travar — não nomeado pela medição, ou fora das raízes deste tipo: {paths}'
 delta:
