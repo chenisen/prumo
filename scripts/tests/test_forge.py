@@ -190,6 +190,63 @@ class TestTheAdapterReads(unittest.TestCase):
             [("src/app/(auth)/[id]/a.ts", 79, 79), ("b.ts", 5, 9)])
 
 
+def merge_request(iid, branch, title, **kw):
+    return {"iid": iid, "source_branch": branch, "title": title, "target_branch": "main", "state": "opened",
+            "draft": False, "web_url": f"https://forge.invalid/group/sub/project/-/merge_requests/{iid}", **kw}
+
+
+class TestTheProposalsOfAnItem(unittest.TestCase):
+    def test_an_item_is_named_by_its_id_as_a_whole_token(self):
+        for text in ("55107-taxes-at-the-contract", "fix: [55107] taxes", "feature/55107", "Draft: 55107 - taxes",
+                     "abc-12_55107"):
+            self.assertTrue(forge.names_item(text, "55107"), text)
+        for text in ("155107-other", "551070-other", "a55107b", "", None):
+            self.assertFalse(forge.names_item(text, "55107"), text)
+        self.assertTrue(forge.names_item("feat/proj-42-login", "PROJ-42"), "a key with letters, whatever its case")
+        self.assertFalse(forge.names_item("feat/proj-421-login", "PROJ-42"))
+        self.assertFalse(forge.names_item("anything", ""), "no id names nothing")
+
+    def test_the_branch_or_the_title_say_it_and_nothing_else_does(self):
+        open_ones = [{"number": "1", "branch": "55107-a", "title": "x"}, {"number": "2", "branch": "y", "title": "[55107] b"},
+                     {"number": "3", "branch": "z", "title": "w", "description": "see item 55107"}]
+        self.assertEqual([p["number"] for p in forge.of_item(open_ones, 55107)], ["1", "2"])
+
+    def test_the_open_proposals_are_listed_page_by_page_in_the_method_s_words(self):
+        pages = {1: (200, [merge_request(7, "55107-a", "one")], {"X-Next-Page": "2"}),
+                 2: (200, [merge_request(9, "b", "Draft: two", draft=True, target_branch="homolog")], {})}
+        client, transport = adapter({("GET", "/merge_requests?state=opened"): lambda n: pages[n]})
+        self.assertEqual(client.open_proposals(), [
+            {"number": "7", "title": "one", "branch": "55107-a", "target": "main", "draft": False, "state": "open",
+             "url": "https://forge.invalid/group/sub/project/-/merge_requests/7"},
+            {"number": "9", "title": "Draft: two", "branch": "b", "target": "homolog", "draft": True, "state": "open",
+             "url": "https://forge.invalid/group/sub/project/-/merge_requests/9"}])
+        self.assertEqual([c[1] for c in transport.calls], [
+            "https://forge.invalid/api/v4/projects/group%2Fsub%2Fproject/merge_requests?state=opened&per_page=100&page=1",
+            "https://forge.invalid/api/v4/projects/group%2Fsub%2Fproject/merge_requests?state=opened&per_page=100&page=2"])
+
+    def test_a_refused_listing_is_an_impediment_and_never_no_proposals(self):
+        for answer in ((403, {"message": "403 Forbidden"}), (200, {"message": "not a list"})):
+            client, _ = adapter({("GET", "/merge_requests?state=opened"): answer})
+            with self.assertRaises(forge.ForgeError) as stop:
+                client.open_proposals()
+            self.assertIn(t("forge.act.list_proposals"), str(stop.exception))
+
+    def test_one_proposal_is_read_with_its_state_open_or_not(self):
+        for state, said in (("opened", "open"), ("merged", "merged"), ("closed", "closed")):
+            client, _ = adapter({("GET", "/merge_requests/7"): (200, merge_request(7, "b", "t", state=state))})
+            self.assertEqual(client.proposal(7)["state"], said)
+
+    def test_a_link_is_a_proposal_s_number_only_when_it_is_of_this_project(self):
+        client, _ = adapter({})
+        ours = "https://forge.invalid/group/sub/project/-/merge_requests/3255"
+        for link in (ours, ours + "/diffs", ours + "#note_1", ours.replace("group", "GROUP") + "?tab=x", " " + ours):
+            self.assertEqual(client.number_of(link), "3255", link)
+        for link in ("https://forge.invalid/group/other/-/merge_requests/3255",
+                     "https://elsewhere.invalid/group/sub/project/-/merge_requests/3255",
+                     "https://forge.invalid/group/sub/project/-/issues/3255", "3255", "", None):
+            self.assertIsNone(client.number_of(link), link)
+
+
 class TestTheAdapterWrites(unittest.TestCase):
     def test_a_reply_goes_on_the_thread_and_never_beside_it(self):
         client, transport = adapter({("POST", "/discussions/abc/notes"): (201, {"id": 1})})

@@ -213,10 +213,26 @@ def answerable(threads: list[dict]) -> list[dict]:
 
 # --- the interface -----------------------------------------------------------------------
 
+def names_item(text: str | None, item) -> bool:
+    """Whether a branch name or a title carries the item's id as a whole token: `55107`
+    in `55107-taxes` and in `fix: [55107] …`, never in `155107` nor in `551070`."""
+    item = str(item or "").strip()
+    if not item or not text:
+        return False
+    return bool(re.search(r"(?<![A-Za-z0-9])%s(?![A-Za-z0-9])" % re.escape(item), text, re.IGNORECASE))
+
+
+def of_item(proposals: list[dict], item) -> list[dict]:
+    """The open proposals that say they belong to the item — in their branch or in their
+    title, where a team writes it. Never in the description: an item quoted in another
+    proposal's text is not that proposal's item."""
+    return [p for p in proposals if names_item(p.get("branch"), item) or names_item(p.get("title"), item)]
+
+
 class Client:
-    """What the method asks of a forge. An adapter implements the five acts below over
-    one proposal; `list_open_threads` is the same for all, because the rules of reading
-    are the method's."""
+    """What the method asks of a forge. An adapter implements the acts below; over one
+    proposal, `list_open_threads` is the same for all, because the rules of reading are
+    the method's."""
 
     marks: tuple = ()
     phrases: tuple = ()
@@ -245,6 +261,21 @@ class Client:
         """`{"head", "merge_status", "pipeline", "reviewers": [{"reviewer", "state"}],
         "open_threads": [{"ref", "where", "author", "says"}]}`."""
         raise NotImplementedError
+
+    def open_proposals(self) -> list[dict]:
+        """Every open proposal of the project: `[{"number", "title", "branch", "target",
+        "draft", "url"}]`."""
+        raise NotImplementedError
+
+    def proposal(self, number) -> dict:
+        """One proposal, open or not: the same entry plus `"state"` — `open`, `merged`
+        or `closed`."""
+        raise NotImplementedError
+
+    def number_of(self, link: str) -> str | None:
+        """The number of the proposal a link points at, when it is a proposal of THIS
+        project; `None` when it is anything else."""
+        return None
 
 
 # --- which client ------------------------------------------------------------------------

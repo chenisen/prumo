@@ -85,6 +85,33 @@ language, as a person would write it — two or three sentences, no preamble, no
 
 Never an identifier of this harness, never a path outside the repository.
 
+## The lesson of each fix
+
+A reviewer read code this harness delivered and found a defect in it; you fixed it and
+searched for its siblings. Nobody knows better than you, right now, what would have kept
+it from being written — and until it is written down, the next writer makes it again on
+the next item. So **every thread you answer `fixed` leaves one `lesson`**.
+
+- **One instruction, to a writer who never saw this code**: "When a list can come back
+  empty, render the empty state before the first row is read." Not what you did — what
+  to do. No item, no proposal, no commit: the lesson is read by every later delivery.
+- **`kind`**, from a closed list: `sibling_unreached` (fixed at one address, alive at
+  another) · `unhandled_state` (an input or a state the code never met: empty, absent,
+  error, repeated) · `contract` (what a caller or a consumer was promised) · `proof` (a
+  test missing, or not red without the behaviour) · `convention` (the project's own way,
+  not followed) · `scope` (more or less than the item asked) · `duplication` · `wording`
+  (a text a person reads, a document telling the previous story) · `other`.
+- **`scope`**: `repository` when it is a fact of how this repository is written;
+  `method` when it holds for a change anywhere.
+- **Said before?** When the request carries `writing-lessons.md` and one of its lines
+  already says it, name that line — `{"again": "L3"}` — and write no new one. A lesson
+  seen on a second delivery is a pattern; the same lesson written twice in other words
+  is two incidents.
+- **`null`** only when the defect was not in code a delivery wrote — it was there
+  before, and the review met it on the way.
+
+A lesson holds nothing and no reader judges it: write the true one, never the safe one.
+
 ## What the round does not carry
 
 - **A point the review set aside for later** — unless it is the sibling of a thread
@@ -138,6 +165,9 @@ JSON only:
      "follow_up": {"what": "<what the item to open would do>", "where": "<file:line>" | null} | null,
      "question": "<the decision a person takes, with its two sides>" | null,
      "sibling_of": "<id of the fixed thread whose defect a set-aside thread shares>" | null,
+     "lesson": {"again": "<id of the lesson on file that already says it>"} |
+               {"kind": "<one of the kinds below>", "scope": "repository" | "method",
+                "rule": "<When X, do Y — one instruction to a writer who never saw this code>"} | null,
      "reply": "<the reply to the thread, in the installation's language>"}
   ],
   "files": ["<every file you wrote, relative to the working directory>"],

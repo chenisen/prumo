@@ -53,6 +53,13 @@ cause, never from skipping the proof.
 Read every result in the **output**, never in the exit code: an executor that wraps
 the process answers 0 with the run red.
 
+## What reviewers found here before
+
+When the request carries `writing-lessons.md`, each line is a defect a reviewer found in
+code this harness wrote and a round of answers fixed. Before you return, hold the fix —
+and only the fix — against every line that applies to it. A check, never scope: an
+incident carries nothing a lesson suggests beyond its own cause.
+
 ## What an incident does not carry
 
 - **Anything the incident does not need** — a refactor, a rename, a hardening of a

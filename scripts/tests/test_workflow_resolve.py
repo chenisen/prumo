@@ -137,6 +137,34 @@ class TestTheResolveStage(unittest.TestCase):
         self.assertIn("fmt --check {files}", prompt)
         self.assertIn("an output thrown away, or a command that did not run, checked nothing", prompt)
 
+    def test_each_fix_is_asked_for_its_lesson_and_the_lesson_comes_back_whole(self):
+        taught = resolved(thread("T1", "fixed", test="test_guard_refuses", address="src/a.py:2",
+                                 lesson={"kind": "unhandled_state", "scope": "repository",
+                                         "rule": "When a limit is compared, test at the limit."}),
+                          thread("T2", "deferred"),
+                          thread("T4", "fixed", test="t", address="src/a.py:9", lesson={"again": "L3"}))
+        result = self.run_stage(arguments(), {"review-resolver": taught, "resolution-reader": READ})
+        prompt = self.prompts["review-resolver"]
+        for part in ("Each thread you answer `fixed` leaves a `lesson`", '"When X, do Y"',
+                     "naming no item, proposal or commit", "sibling_unreached, unhandled_state, contract, proof",
+                     '`{"again": "<its id>"}`', "A lesson holds nothing"):
+            self.assertIn(part, prompt)
+        self.assertEqual([x.get("lesson") for x in result["resolution"]["threads"]],
+                         [{"kind": "unhandled_state", "scope": "repository",
+                           "rule": "When a limit is compared, test at the limit."}, None, {"again": "L3"}])
+
+    def test_the_lessons_on_file_reach_whoever_writes_as_a_check_and_never_the_reader(self):
+        args = arguments()
+        args["inline"]["writing-lessons.md"] = "- [L1 · proof · seen once] When a limit is compared, test at the limit."
+        self.run_stage(args, {"review-resolver": ALL, "resolution-reader": READ})
+        prompt = self.prompts["review-resolver"]
+        self.assertIn("- [L1 · proof · seen once] When a limit is compared, test at the limit.", prompt)
+        self.assertIn("A check on what you write, never a requirement of the item and never a reason to widen it", prompt)
+        self.assertNotIn("[L1 · proof", self.prompts["resolution-reader"],
+                         "the reader judges the code, not the writer's homework")
+        self.run_stage(arguments(), {"review-resolver": ALL, "resolution-reader": READ})
+        self.assertNotIn("writing-lessons.md —", self.prompts["review-resolver"].split("Each thread you answer")[0])
+
     def test_with_nothing_fixed_or_refuted_no_reader_is_paid(self):
         nothing = resolved(thread("T1", "needs_person", question="q"), thread("T2", "deferred"),
                            thread("T4", "deferred"), files=[])

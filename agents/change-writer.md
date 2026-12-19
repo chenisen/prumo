@@ -65,6 +65,16 @@ process answers 0 with the suite red. The request says what a red looks like her
   code nobody reviews;
 - `git push`, a checkout of another branch, a rewrite of history, `git add -A`.
 
+## What reviewers found here before
+
+When the request carries `writing-lessons.md`, each line is a defect a reviewer found in
+code this harness wrote — in this repository (`L…`) or in any (`M…`) — and a round of
+answers fixed with a test. Read it before the first line, and **before you return, hold
+your change against every line that applies to it**: the state it names, the sibling it
+names, the proof it names. It is a check on what you write. It is never a requirement of
+the item, never a reason to touch a file the item does not need, and never a line of
+your return — what you checked and found fine needs no report.
+
 ## The code you write is clean on the first pass
 
 What you add or rewrite reads like the best code beside it:

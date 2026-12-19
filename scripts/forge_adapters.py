@@ -86,23 +86,48 @@ class Gitlab(Client):
         return [(urllib.parse.unquote(path), int(first), int(last or first))
                 for path, first, last in self.LINE_LINK.findall(text)]
 
-    def discussions(self, proposal) -> list[dict]:
+    def _pages(self, url: str, what: str) -> list:
+        """Every page of a listing. An answer that is not a list is a failure said as
+        one: read as data, it is an empty listing."""
         out, page = [], "1"
         while page:
-            data, headers = self._call(
-                "GET", f"{self._proposal(proposal)}/discussions?per_page=100&page={page}",
-                what=t("forge.act.read_threads"))
+            data, headers = self._call("GET", f"{url}{'&' if '?' in url else '?'}per_page=100&page={page}",
+                                       what=what)
             if not isinstance(data, list):
-                raise ForgeError(t("forge.failed", status=200, what=t("forge.act.read_threads"),
-                                   detail="not a list of discussions"))
-            for d in data:
-                out.append({"ref": str(d["id"]), "notes": [{
-                    "author": (n.get("author") or {}).get("username") or "?",
-                    "body": n.get("body") or "", "system": bool(n.get("system")),
-                    "resolvable": bool(n.get("resolvable")), "resolved": bool(n.get("resolved")),
-                    "where": self._where(n.get("position"))} for n in d.get("notes") or []]})
+                raise ForgeError(t("forge.failed", status=200, what=what, detail="not a list"))
+            out += data
             page = next((v for k, v in headers.items() if k.lower() == "x-next-page"), "")
         return out
+
+    def discussions(self, proposal) -> list[dict]:
+        return [{"ref": str(d["id"]), "notes": [{
+            "author": (n.get("author") or {}).get("username") or "?",
+            "body": n.get("body") or "", "system": bool(n.get("system")),
+            "resolvable": bool(n.get("resolvable")), "resolved": bool(n.get("resolved")),
+            "where": self._where(n.get("position"))} for n in d.get("notes") or []]}
+            for d in self._pages(f"{self._proposal(proposal)}/discussions", t("forge.act.read_threads"))]
+
+    STATES = {"opened": "open", "locked": "open", "merged": "merged", "closed": "closed"}
+
+    def _entry(self, m: dict) -> dict:
+        return {"number": str(m.get("iid")), "title": m.get("title") or "",
+                "branch": m.get("source_branch") or "", "target": m.get("target_branch") or "",
+                "draft": bool(m.get("draft") or m.get("work_in_progress")), "url": m.get("web_url") or "",
+                "state": self.STATES.get(m.get("state"), m.get("state") or "?")}
+
+    def open_proposals(self) -> list[dict]:
+        base = self._proposal("").rstrip("/")
+        return [self._entry(m) for m in self._pages(f"{base}?state=opened", t("forge.act.list_proposals"))]
+
+    def proposal(self, number) -> dict:
+        data, _ = self._call("GET", self._proposal(number), what=t("forge.act.read_proposal"))
+        return self._entry(data or {})
+
+    def number_of(self, link: str) -> str | None:
+        m = re.match(r"^https?://([^/]+)/(.+?)/-/merge_requests/(\d+)(?:[/?#].*)?$", (link or "").strip())
+        if not m or m.group(1).lower() != self.host.lower() or m.group(2).lower() != self.project.lower():
+            return None
+        return m.group(3)
 
     @staticmethod
     def _where(position: dict | None) -> str | None:

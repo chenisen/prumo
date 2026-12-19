@@ -296,6 +296,18 @@ const RESOLUTION_SCHEMA = {
           // A thread the review set aside, written all the same: the thread of this round
           // — not set aside, answered `fixed` — whose defect it shares, on the same path.
           sibling_of: { type: ['string', 'null'] },
+          // What a fixed defect teaches whoever writes next: the lesson already on file
+          // that says it (`again`), or a new rule. Counted by the script, never a gate.
+          lesson: {
+            type: ['object', 'null'], additionalProperties: false,
+            properties: {
+              again: { type: ['string', 'null'] },
+              kind: { enum: ['sibling_unreached', 'unhandled_state', 'contract', 'proof', 'convention',
+                             'scope', 'duplication', 'wording', 'other', null] },
+              scope: { enum: ['repository', 'method', null] },
+              rule: { type: ['string', 'null'] },
+            },
+          },
           reply: { type: 'string' },
         },
       },
@@ -363,6 +375,16 @@ const EVIDENCE_SCHEMA = {
     },
   },
 }
+
+// The other loop: what a reviewer found in code written here, and a round of answers
+// fixed with a test, reaches whoever WRITES next — as a check, never as scope. Never a
+// reader or a sceptic: they judge the code, not the writer's homework.
+const taught = inlined['writing-lessons.md']
+  ? embed('writing-lessons.md', 'What reviewers found in code this harness wrote before — in this ' +
+      'repository (L) and in any (M) — each fixed with a test. Before you return, hold YOUR change ' +
+      'against each line that applies to it. A check on what you write, never a requirement of ' +
+      'the item and never a reason to widen it')
+  : ''
 
 const common = [
   `Repository: ${repo} · working directory: ${workdir}`,
@@ -508,6 +530,7 @@ async function writeItem(measure, { task = null, earlier = [], previous = null }
   const subject = (delivery.commit_format ?? '{item} - {message}').replace('{item}', String(item.id))
   const written = await run('change-writer', [
     ...common,
+    taught,
     again,
     task
       ? `This is task ${task.id} of a story a person approved: ${JSON.stringify(task)}\n` +
@@ -642,6 +665,7 @@ async function fixIncident(previous = null) {
   const base = input.base ?? {}
   const fixed = await run('incident-fixer', [
     ...common,
+    taught,
     again,
     `This branch was cut from ${base.name ?? '?'} at ${base.sha ?? '?'} — what production runs.`,
     'Go from the symptom to its root cause, with an address, before the first line. Then the ' +
@@ -722,6 +746,7 @@ async function resolveThreads(previous = null) {
   const base = input.base ?? {}
   const resolved = await run('review-resolver', [
     ...common,
+    taught,
     again,
     embed('threads.json', 'The open threads of the review, one entry each — every `id` gets exactly one answer'),
     `This branch is the one that review read; its head when the round began is ${base.sha ?? '?'}` +
@@ -738,6 +763,16 @@ async function resolveThreads(previous = null) {
     'and keep the sibling. Then it is `fixed` too, with `sibling_of` naming that thread, its ' +
     '`address` where the two meet, a test of its own, and a `reply` that says the point had ' +
     'been set aside and why it went in. Anything less is `deferred`.',
+    // The loop back to the writers: a defect a reviewer found in delivered code is the
+    // strongest thing the method learns about its own writing.
+    'Each thread you answer `fixed` leaves a `lesson`: what would have kept a writer from ' +
+    'writing this defect, as ONE instruction to a writer who has never seen this code — ' +
+    '"When X, do Y" — naming no item, proposal or commit. `kind`: ' +
+    'sibling_unreached, unhandled_state, contract, proof, convention, scope, duplication, wording, other. ' +
+    '`scope`: `repository` when it is a fact of how THIS repository is written, `method` ' +
+    'when it holds for a change in any repository. When a line of writing-lessons.md already ' +
+    'says it, name it instead: `{"again": "<its id>"}`. `null` only when the defect was not ' +
+    'in code a delivery wrote. A lesson holds nothing: write the true one, never a safe one.',
     ...shell,
     '`commit_message` in your return: what the round does, in the voice of this repository\'s ' +
     'recent commit subjects and its conventions — without the item\'s id, which the format adds.',

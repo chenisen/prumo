@@ -323,6 +323,8 @@ def resolution_record(threads: list[dict], told: dict | None, reading: dict | No
             "siblings": [x for x in a.get("siblings") or [] if x],
             "follow_up": a.get("follow_up") or None, "question": a.get("question") or None,
             "reply": a.get("reply") or "",
+            # What the defect teaches whoever writes next — only a fix teaches one.
+            "lesson": lesson_of(a) if outcome == "fixed" else None,
             "reading": ({"verdict": r["verdict"], "reason": r.get("reason") or "",
                          "where": r.get("where") or None,
                          "sibling": r.get("sibling") if r.get("sibling") in
@@ -336,6 +338,33 @@ def resolution_record(threads: list[dict], told: dict | None, reading: dict | No
             "regressions": [{"what": b.get("what") or "", "where": b.get("where") or None}
                             for b in reading.get("regressions") or [] if b.get("what")],
             "follow_ups": follow}
+
+
+def lesson_of(answer: dict) -> dict | None:
+    """The lesson of one fixed thread, as the record holds it: the lesson on file it
+    repeats (`again`), or a new one — a rule, its kind and its scope. `None` when the
+    resolver left none, which holds nothing."""
+    from lessons import KINDS, SCOPES
+    lesson = answer.get("lesson")
+    if not isinstance(lesson, dict):
+        return None
+    again, rule = str(lesson.get("again") or "").strip() or None, str(lesson.get("rule") or "").strip()
+    if not again and not rule:
+        return None
+    return {"again": again, "rule": rule,
+            "kind": lesson.get("kind") if lesson.get("kind") in KINDS else "other",
+            "scope": lesson.get("scope") if lesson.get("scope") in SCOPES else "repository"}
+
+
+def keep_lessons(man: dict, resolution: dict) -> dict | None:
+    """What a round that stands taught, counted into the ledgers the writers read.
+    `None` when the round fixed nothing that left a lesson."""
+    import lessons
+    found = lessons.of_round(resolution.get("threads") or [])
+    if not found:
+        return None
+    return lessons.record(man["repo"], man["item"]["id"], found,
+                          identifiers=((man["item"]["id"], "<item>"), (man.get("proposal"), "<proposal>")))
 
 
 def keep_threads(threads, source: str, package: pathlib.Path) -> list[dict]:
@@ -1035,8 +1064,13 @@ def learned_inline(repo: str) -> dict:
     sanitising — it carries no identifier of any other delivery. Empty when the
     repository was never reviewed twice."""
     from knowledge import reading_for_reviewers
+    from lessons import reading_for_writers
     learned = reading_for_reviewers(repo)
-    return {"knowledge.md": learned} if learned else {}
+    # And what reviewers found in code written here before — the other loop: a defect a
+    # round of answers fixed is a check the next writer runs on its own change.
+    taught = reading_for_writers(repo)
+    return {**({"knowledge.md": learned} if learned else {}),
+            **({"writing-lessons.md": taught} if taught else {})}
 
 
 def prepare(args) -> int:
@@ -1969,6 +2003,16 @@ def conclude(args) -> int:
         print(t("deliver.cli.release_not_yet", path=workdir, n=len(loose)) if loose
               else t("deliver.cli.release_hint", path=package))
     if resolution is not None and record["state"] == DELIVERED:
+        # A by-product, like the cost below: a ledger that could not be written never
+        # costs the round its record.
+        try:
+            kept = keep_lessons(man, resolution)
+            if kept:
+                write_json(package / "lessons.json", kept)
+                print(t("deliver.cli.lessons_kept", new=kept["new"], again=kept["again"],
+                        path=" · ".join(kept["paths"]) or "—"))
+        except Exception as e:                               # noqa: BLE001 — see above
+            print(t("review.knowledge_failed", error=e))
         print(t("deliver.cli.then_publish", path=package))
 
     # What this delivery cost, read from the harness's transcripts — every workflow run
@@ -2251,11 +2295,29 @@ def render_after_the_resolution(resolution: dict) -> list[str]:
     """What both agents saw and left out — an item of its own, never a line of this
     round: a point written on the way to another was where the next round's blockers
     were born."""
-    if not resolution.get("follow_ups"):
+    lines = []
+    if resolution.get("follow_ups"):
+        lines += ["", t("deliver.report.follow_ups_resolution")] + [
+            f"  {f['what']}" + (f" — {f['where']}" if f.get("where") else "") + f" ({f['by']})"
+            for f in resolution["follow_ups"]]
+    return lines + render_lessons(resolution)
+
+
+def render_lessons(resolution: dict) -> list[str]:
+    """What the round teaches whoever writes next, one line per fixed thread — said in
+    the report so a person can read, and object to, what the writers will be handed."""
+    fixed = [x for x in resolution.get("threads") or [] if x.get("outcome") == "fixed"]
+    taught = [x for x in fixed if x.get("lesson")]
+    if not fixed:
         return []
-    return ["", t("deliver.report.follow_ups_resolution")] + [
-        f"  {f['what']}" + (f" — {f['where']}" if f.get("where") else "") + f" ({f['by']})"
-        for f in resolution["follow_ups"]]
+    lines = ["", t("deliver.report.lessons")] if taught else []
+    for x in taught:
+        lesson = x["lesson"]
+        lines.append(f"  {x['id']}  " + (t("deliver.report.lesson_again", id=lesson["again"]) if lesson["again"]
+                                         else f"[{lesson['kind']} · {lesson['scope']}] {lesson['rule']}"))
+    if len(taught) < len(fixed):
+        lines += ([] if taught else [""]) + [t("deliver.report.lessons_missing", n=len(fixed) - len(taught))]
+    return lines
 
 
 def replies_of(resolution: dict, commit: str, wrote: bool) -> list[dict]:

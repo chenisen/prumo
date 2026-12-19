@@ -2285,6 +2285,252 @@ class ARoundIsTakenBackToTheProposal(RoundOfAnswers):
         self.assertEqual(there, self.head(package))
 
 
+class FakeProject(FakeForge):
+    """One repository's project on a forge that is not there: its open proposals, the
+    ones a link may name, and the threads of each."""
+
+    def __init__(self, project, opened=(), others=(), threads=None, refuses=False):
+        super().__init__()
+        self.project, self.opened, self.others = project, list(opened), list(others)
+        self.by_proposal, self.refuses = threads or {}, refuses
+
+    def open_proposals(self):
+        if self.refuses:
+            import forge
+            raise forge.ForgeError("the forge refused to list the open proposals (HTTP 403)")
+        self._act("list")
+        return [dict(p, state="open") for p in self.opened]
+
+    def proposal(self, number):
+        self._act("proposal", str(number))
+        return next(dict(p) for p in self.opened + self.others if p["number"] == str(number))
+
+    def number_of(self, link):
+        prefix = f"https://forge.invalid/{self.project}/-/mr/"
+        return link[len(prefix):] if link.startswith(prefix) else None
+
+    def list_open_threads(self, proposal):
+        self._act("read", str(proposal))
+        return json.loads(json.dumps(self.by_proposal.get(str(proposal), [])))
+
+
+def proposed(number, branch, title="a title", target="main", **kw):
+    return {"number": str(number), "branch": branch, "title": title, "target": target, "draft": False,
+            "url": f"https://forge.invalid/x/-/mr/{number}", "state": "open", **kw}
+
+
+class TheProposalsOfAnItem(RoundOfAnswers):
+    """An item often has more than one proposal — a back-end and the front that consumes
+    it — and the person asking has the item, not the numbers. The listing goes from the
+    item to every proposal with a review waiting, one round each."""
+
+    def setUp(self):
+        super().setUp()
+        self.back = FakeProject("group/back", opened=[proposed(7, "ITEM-1-refuse-ten"), proposed(8, "other-work")],
+                                threads={"7": FORGE_THREADS})
+        self.front = FakeProject("group/front", opened=[proposed(31, "front", "fix: [ITEM-1] show the refusal",
+                                                                 target="homolog", draft=True)])
+        self.projects = {"repo-x": self.back, "repo-y": self.front}
+
+    def listing(self, **over):
+        import resolve
+        args = argparse.Namespace(**{**dict(item="ITEM-1", repo=["repo-x", "repo-y"], link=None, item_file=None,
+                                            out=None), **over})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = resolve.proposals(args, client_of=lambda repo: self.projects[repo])
+        return code, out.getvalue()
+
+    def test_every_open_proposal_that_carries_the_id_is_listed_with_what_waits_and_its_round(self):
+        code, out = self.listing(item_file="/items/ITEM-1.md")
+        self.assertEqual(code, 0)
+        self.assertIn(t("resolve.proposals.title", item="ITEM-1", n=2, repos=2, waiting=1), out)
+        self.assertIn("  repo-x  MR !7  ITEM-1-refuse-ten → main  — "
+                      + t("resolve.proposals.waiting", n=4, set_aside=1, summaries=1), out)
+        self.assertIn("      deliver.py prepare --repo repo-x --item ITEM-1 --item-file /items/ITEM-1.md "
+                      "--branch ITEM-1-refuse-ten --proposal 7", out)
+        self.assertIn(f"  repo-y  MR !31  front → homolog  [{t('resolve.proposals.draft')}]  — "
+                      + t("resolve.proposals.nothing_open"), out)
+        self.assertEqual(out.count("deliver.py prepare"), 1, "a proposal with nothing waiting has no round")
+        self.assertNotIn("other-work", out, "another item's proposal")
+        listed = common.dir_packages() / "proposals-of-ITEM-1.json"
+        self.assertIn(t("resolve.proposals.then", n=1, path=listed), out)
+        kept = json.loads(listed.read_text(encoding="utf-8"))
+        self.assertEqual([(p["repo"], p["number"], p["by"], p["threads"]) for p in kept["proposals"]],
+                         [("repo-x", "7", "id", 4), ("repo-y", "31", "id", 0)])
+
+    def test_it_reads_and_only_reads(self):
+        self.listing()
+        self.assertEqual({c[0] for c in self.back.calls + self.front.calls}, {"list", "read"})
+
+    def test_without_the_item_s_file_the_line_says_where_it_goes(self):
+        self.assertIn("--item-file <ITEM.md> ", self.listing()[1])
+
+    def test_a_proposal_the_item_links_to_is_the_item_s_whatever_its_branch_says(self):
+        self.back.by_proposal["8"] = FORGE_THREADS[:1]
+        _, out = self.listing(link=["https://forge.invalid/group/back/-/mr/8"])
+        self.assertIn("  repo-x  MR !8  other-work → main  — "
+                      + t("resolve.proposals.waiting", n=1, set_aside=0, summaries=0), out)
+        self.assertIn(t("resolve.proposals.by_link_only", item="ITEM-1"), out)
+        self.assertEqual(out.count("deliver.py prepare"), 2)
+        # and the two sources disagreeing is said on the other side too: found by the id, linked by nobody
+        self.assertEqual(out.count(t("resolve.proposals.not_linked")), 2)
+
+    def test_a_proposal_found_both_ways_is_said_once_and_plainly(self):
+        _, out = self.listing(link=["https://forge.invalid/group/back/-/mr/7", "https://forge.invalid/group/front/-/mr/31"])
+        self.assertNotIn(t("resolve.proposals.not_linked"), out)
+        self.assertNotIn(t("resolve.proposals.by_link_only", item="ITEM-1"), out)
+        self.assertEqual(out.count("MR !7"), 1)
+
+    def test_a_linked_proposal_that_is_not_open_is_said_and_left_out(self):
+        self.back.others = [proposed(5, "ITEM-1-first-try", state="merged")]
+        _, out = self.listing(link=["https://forge.invalid/group/back/-/mr/5"])
+        self.assertIn("MR !5  ITEM-1-first-try → main  — " + t("resolve.proposals.not_open", state="merged"), out)
+        self.assertNotIn("--proposal 5", out)
+        self.assertNotIn(("read", "5"), self.back.calls, "its threads are nobody's to answer")
+
+    def test_a_link_of_no_repository_read_is_said(self):
+        _, out = self.listing(link=["https://elsewhere.invalid/a/b/-/mr/1"])
+        self.assertIn(t("resolve.proposals.unplaced", link="https://elsewhere.invalid/a/b/-/mr/1"), out)
+
+    def test_a_repository_the_forge_refused_is_not_read_and_never_counted_as_empty(self):
+        self.front.refuses = True
+        code, out = self.listing()
+        self.assertEqual(code, 0)
+        self.assertIn(t("resolve.proposals.unread", repo="repo-y",
+                        reason="the forge refused to list the open proposals (HTTP 403)"), out)
+        self.assertIn(t("resolve.proposals.title", item="ITEM-1", n=1, repos=1, waiting=1), out)
+
+    def test_with_no_repository_read_there_is_no_listing_at_all(self):
+        import forge
+        self.back.refuses = self.front.refuses = True
+        with self.assertRaises(forge.ForgeError) as stop:
+            self.listing()
+        self.assertIn("repo-x — the forge refused", str(stop.exception))
+
+    def test_an_item_with_no_open_proposal_says_so_and_how_to_name_one(self):
+        code, out = self.listing(item="ITEM-404")
+        self.assertEqual(code, 0)
+        self.assertIn(t("resolve.proposals.none", item="ITEM-404"), out)
+        self.assertNotIn("deliver.py prepare", out)
+
+    def test_unnamed_it_looks_in_every_repository_with_a_profile_and_a_checkout(self):
+        import resolve
+        (common.dir_profiles() / "ghost.yml").write_text("repo: ghost\n", encoding="utf-8")   # a profile, no checkout
+        self.assertEqual(resolve.repositories_read(), ["repo-x"])
+        code, out = self.listing(repo=None)
+        self.assertIn(t("resolve.proposals.title", item="ITEM-1", n=1, repos=1, waiting=1), out)
+        self.assertEqual(self.front.calls, [])
+
+    def test_with_no_token_it_stops_before_asking_anything(self):
+        import forge, resolve
+        args = argparse.Namespace(item="ITEM-1", repo=["repo-x"], link=None, item_file=None, out=None)
+        with unittest.mock.patch.dict(os.environ, {}, clear=False), self.assertRaises(forge.ForgeError) as stop:
+            for name in ("GITLAB_TOKEN", "GLAB_TOKEN"):
+                os.environ.pop(name, None)
+            resolve.proposals(args)
+        self.assertIn("forge.token_file", str(stop.exception))
+
+
+TAUGHT = dict(kind="unhandled_state", scope="repository",
+              rule="When a limit is compared, write the test at the limit itself before the code.")
+
+
+class ARoundTeachesWhoeverWritesNext(RoundOfAnswers):
+    """A reviewer naming a defect in delivered code, fixed with a test, is the strongest
+    thing the method learns about its own writing. Each fixed thread leaves one lesson;
+    a round that stands counts it; every writer after that reads it."""
+
+    def ledger(self, name="repo-x"):
+        path = common.dir_knowledge() / f"{name}.lessons.json"
+        return json.loads(path.read_text(encoding="utf-8"))["lessons"] if path.exists() else None
+
+    def concluded(self, threads, reading=READ, item="ITEM-1"):
+        package = self.round(item=item, package=str(self.root / f"pkg-{item}"))
+        self.fix(package)
+        (package / "workflow-result.json").write_text(json.dumps(round_result(threads=threads, reading=reading)),
+                                                      encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = deliver.conclude(argparse.Namespace(package=str(package), result=str(package / "workflow-result.json")))
+        return package, code, json.loads((package / "delivery.json").read_text(encoding="utf-8")), out.getvalue()
+
+    def round(self, **over):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(deliver.prepare(self.args(**over)), 0)
+        return pathlib.Path(over.get("package") or self.root / "pkg")
+
+    def test_a_round_that_stands_counts_the_lesson_of_each_fix_and_says_where(self):
+        package, code, rec, out = self.concluded(answered(T1=dict(lesson=TAUGHT)))
+        self.assertEqual((code, rec["state"]), (0, "delivered"), out)
+        self.assertEqual(rec["resolution"]["threads"][0]["lesson"], dict(TAUGHT, again=None))
+        (entry,) = self.ledger()
+        self.assertEqual((entry["id"], entry["rule"], entry["kind"], entry["seen"]),
+                         ("L1", TAUGHT["rule"], "unhandled_state", 1))
+        path = common.dir_knowledge() / "repo-x.lessons.json"
+        self.assertIn(t("deliver.cli.lessons_kept", new=1, again=0, path=path), out)
+        self.assertEqual(json.loads((package / "lessons.json").read_text(encoding="utf-8"))["lessons"],
+                         [{"id": "L1", "thread": "T1", "new": True}])
+
+    def test_the_report_shows_what_the_writers_will_be_handed(self):
+        _, _, _, out = self.concluded(answered(T1=dict(lesson=TAUGHT)))
+        self.assertIn(t("deliver.report.lessons") + "\n  T1  [unhandled_state · repository] " + TAUGHT["rule"], out)
+        self.assertNotIn(t("deliver.report.lessons_missing", n=1), out)
+
+    def test_a_lesson_names_no_item_and_no_proposal_in_the_ledger(self):
+        said = dict(TAUGHT, rule="As ITEM-7 showed, write the test at the limit itself.")
+        self.concluded(answered(T1=dict(lesson=said)), item="ITEM-7")
+        self.assertEqual(self.ledger()[0]["rule"], "As <item> showed, write the test at the limit itself.")
+
+    def test_a_round_that_is_held_teaches_nothing_yet(self):
+        _, code, rec, out = self.concluded(answered(T1=dict(lesson=TAUGHT), T2=None))
+        self.assertEqual((code, rec["state"], self.ledger()), (1, "blocked", None))
+        self.assertNotIn("lessons.json", out)
+
+    def test_a_fix_that_left_no_lesson_holds_nothing_and_is_counted_in_the_report(self):
+        _, code, rec, out = self.concluded(ANSWERS)
+        self.assertEqual((code, rec["state"], self.ledger()), (0, "delivered", None))
+        self.assertIsNone(rec["resolution"]["threads"][0]["lesson"])
+        self.assertIn(t("deliver.report.lessons_missing", n=1), out)
+        self.assertNotIn(t("deliver.report.lessons"), out.replace(t("deliver.report.lessons_missing", n=1), ""))
+
+    def test_only_a_fix_teaches_and_a_shape_that_is_not_a_lesson_is_dropped(self):
+        _, _, rec, _ = self.concluded(answered(T1=dict(lesson={"rule": " ", "again": None}),
+                                               T4=dict(lesson=TAUGHT)))
+        self.assertEqual([x["lesson"] for x in rec["resolution"]["threads"]], [None, None, None, None])
+        self.assertIsNone(self.ledger())
+
+    def test_the_next_writer_in_the_repository_is_handed_it_and_names_it_when_it_meets_it_again(self):
+        self.concluded(answered(T1=dict(lesson=TAUGHT)))
+        package = self.round(item="ITEM-2", package=str(self.root / "pkg-ITEM-2"))
+        handed = json.loads((package / "workflow-args.json").read_text(encoding="utf-8"))["inline"]
+        self.assertEqual(handed["writing-lessons.md"],
+                         f"- [L1 · unhandled_state · {t('lessons.once')}] {TAUGHT['rule']}\n")
+        self.fix(package)
+        (package / "workflow-result.json").write_text(json.dumps(round_result(
+            threads=answered(T1=dict(lesson={"again": "L1"})))), encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            deliver.conclude(argparse.Namespace(package=str(package), result=str(package / "workflow-result.json")))
+        self.assertIn("  T1  " + t("deliver.report.lesson_again", id="L1"), out.getvalue())
+        (entry,) = self.ledger()
+        self.assertEqual((entry["seen"], len(entry["deliveries"])), (2, 2), "on a second delivery: a pattern")
+        third = self.round(item="ITEM-3", package=str(self.root / "pkg-ITEM-3"))
+        self.assertIn(t("lessons.deliveries", n=2), json.loads(
+            (third / "workflow-args.json").read_text(encoding="utf-8"))["inline"]["writing-lessons.md"])
+
+    def test_with_no_lesson_on_file_the_writer_is_handed_none(self):
+        package = self.round()
+        self.assertNotIn("writing-lessons.md",
+                         json.loads((package / "workflow-args.json").read_text(encoding="utf-8"))["inline"])
+
+    def test_a_ledger_that_cannot_be_written_never_costs_the_round_its_record(self):
+        with unittest.mock.patch.object(deliver, "keep_lessons", side_effect=OSError("read-only")):
+            _, code, rec, out = self.concluded(answered(T1=dict(lesson=TAUGHT)))
+        self.assertEqual((code, rec["state"]), (0, "delivered"))
+        self.assertIn(t("review.knowledge_failed", error="read-only"), out)
+
+
 class TestTheRoundOfAnswersTravelsWithThePlugin(unittest.TestCase):
     """The stage, its two agents and its door are files of the method: a round that named
     an agent the plugin does not carry would die at its first call."""
@@ -2303,6 +2549,40 @@ class TestTheRoundOfAnswersTravelsWithThePlugin(unittest.TestCase):
         reader = self.workflow.split("async function rereadThreads", 1)[1].split("if (stage === 'resolve')", 1)[0]
         for leaked in ("x.what", "x.reply", "x.address", "x.siblings"):
             self.assertNotIn(leaked, reader)
+
+    def test_the_door_by_the_item_exists_and_changes_nothing_of_a_round(self):
+        skill = (self.root / "skills" / "resolve-by-card" / "SKILL.md").read_text(encoding="utf-8")
+        for part in ("name: resolve-by-card",
+                     "resolve.py proposals --item C --item-file ITEM.md",
+                     "deliver.py prepare --repo R --item C --item-file ITEM.md --branch B --proposal N",
+                     "Workflow({scriptPath: '<package>/workflow-resolve.js'})",
+                     "resolve.py publish --package P --dry-run",
+                     "One round per proposal**", "one at a time",
+                     "The method calls no tracker", "NOT READ:",
+                     "**even with it, only with the person's word in this conversation**",
+                     "The person's word is per proposal",
+                     "lessons.py list", "lessons.py retire", "a check, never a gate"):
+            self.assertIn(part, skill)
+
+    def test_whoever_writes_is_told_to_read_the_lessons_and_whoever_fixes_to_leave_one(self):
+        resolver = (self.root / "agents" / "review-resolver.md").read_text(encoding="utf-8")
+        for part in ("## The lesson of each fix", "**every thread you answer `fixed` leaves one `lesson`**",
+                     '{"again": "L3"}', "`sibling_unreached`", "`unhandled_state`", "`method`",
+                     "write the true one, never the safe one", '"lesson": {"again":'):
+            self.assertIn(part, resolver)
+        import lessons
+        for kind in lessons.KINDS:
+            self.assertIn(f"`{kind}`", resolver, "the agent and the script name the same kinds")
+            self.assertIn(f"'{kind}'", self.workflow)
+        for agent in ("change-writer", "incident-fixer"):
+            text = (self.root / "agents" / f"{agent}.md").read_text(encoding="utf-8")
+            self.assertIn("## What reviewers found here before", text)
+            self.assertIn("`writing-lessons.md`", text)
+        self.assertIn("inlined['writing-lessons.md']", self.workflow)
+        self.assertIn("never a reason to widen it", self.workflow)
+        for agent in ("change-writer", "incident-fixer", "review-resolver"):
+            self.assertIn(f"run('{agent}', [\n    ...common,\n    taught,", self.workflow)
+        self.assertEqual(self.workflow.count("    taught,"), 3, "whoever writes, and nobody who judges")
 
     def test_the_two_agents_and_the_door_exist_and_name_the_same_closed_set(self):
         resolver = (self.root / "agents" / "review-resolver.md").read_text(encoding="utf-8")

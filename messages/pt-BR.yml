@@ -133,6 +133,7 @@ deliver:
     release_not_yet: 'a worktree {path} tem {n} arquivo(s) fora de commit: NÃO a libere — a próxima tentativa escreve ali'
     help_release_force: 'remove a worktree mesmo com trabalho fora de commit — esse trabalho se perde'
     then_publish: 'Depois, com a palavra da pessoa: resolve.py publish --package {path} --dry-run — e de novo sem --dry-run'
+    lessons_kept: 'Lições para os escritores: {new} nova(s), {again} vista(s) de novo — {path}'
     no_worktree: 'o perfil `{repo}` dispensa a worktree — esta entrega é cortada no próprio checkout'
     evidence_needs_delivered: '{path} não tem registro entregue — evidência ilustra uma entrega já feita'
     evidence_is_the_tests: 'o perfil não declara `delivery.evidence` — os testes acima são a evidência'
@@ -237,6 +238,9 @@ deliver:
     thread_siblings: irmãos
     thread_follow_up: fica para depois
     thread_reply: resposta
+    lessons: 'O que esta rodada ensina a quem escreve depois'
+    lesson_again: 'já dito: {id}'
+    lessons_missing: '{n} thread(s) corrigida(s) sem lição'
     red_on_base_yes: vermelho na base
     red_on_base_no: NÃO foi lido vermelho na base
     no_test: 'sem teste — {reason}'
@@ -415,6 +419,7 @@ forge:
     reply: 'responder numa thread'
     close: 'fechar uma thread'
     rerequest: 'pedir a revisão de novo'
+    list_proposals: 'listar as propostas abertas'
 guard:
   answers_not_delegated: 'publicar uma rodada de respostas — o push, as respostas, fechar as threads — é ato de uma pessoa, a menos que o dono desta instalação o tenha delegado com `forge.delegated_answers: true` no prumo.yml'
   held_by_dirty: 'segurado por {marker}, de {package}, há {minutes} min. A worktree dele tem {n} arquivo(s) fora de commit: commite-os pelo nome (`git add -- <arquivos>`) — liberar os descartaria'
@@ -637,13 +642,43 @@ report:
   verdict_routes: '{n} rota(s) aberta(s) contra a entrega, listadas na seção 2.'
   verdict_title: Veredito
   where: Onde
+lessons:
+  deliveries: 'vista em {n} entregas'
+  once: 'vista uma vez'
+  left_out: '- … e mais {n}, fora por tamanho: `lessons.py list` imprime todas'
+  none: 'Nenhuma lição registrada ainda: uma rodada de respostas deixa uma por thread que corrige.'
+  of_method: 'método — lido pelos escritores de todo repositório'
+  candidates: 'Lição vista em {n} ou mais entregas é padrão: escreva-a no agente escritor ou no perfil do repositório e depois `lessons.py retire`.'
+  is_retired: 'aposentada: {reason}'
+  retired: 'aposentada {id}: {rule}'
+  unknown: 'não há lição {id} em {path}'
+  help:
+    all: 'as aposentadas também'
+
 resolve:
   help:
+    proposals: 'acha as propostas abertas de um item nos repositórios, com as threads que esperam em cada uma'
+    proposals_repo: 'um repositório onde procurar; repita. Padrão: todo o que tem perfil e checkout'
+    proposals_link: 'uma proposta que o próprio item aponta por link; repita'
     threads: 'lê do forge as threads abertas de uma proposta para o arquivo que a rodada recebe'
     publish: 'depois de uma rodada que ficou de pé: push, responder, fechar, pedir a revisão de novo, reler'
     proposal: 'o número da proposta, quando a rodada foi preparada com --threads'
     follow_up: 'o link do item de acompanhamento de uma thread adiada; repita por thread'
     dry_run: 'imprime cada ato com o texto; não chama o forge, não dá push'
+  proposals:
+    title: 'Item {item}: {n} proposta(s) aberta(s) em {repos} repositório(s) lido(s) — {waiting} com threads a responder'
+    draft: 'rascunho'
+    waiting: '{n} thread(s) a responder ({set_aside} adiada(s) pelo revisor), {summaries} resumo(s)'
+    nothing_open: 'nada aberto a responder'
+    not_open: '{state} — fica de fora'
+    by_link_only: 'apontada pelo link do item; nem o ramo nem o título carregam {item}'
+    not_linked: 'carrega o id do item e não está entre os links passados'
+    unplaced: '{link} — proposta de nenhum repositório lido aqui'
+    unread: 'NÃO LIDO: {repo} — {reason}'
+    none: 'Nenhuma proposta aberta carrega {item} no ramo ou no título. Se o item aponta para uma, passe-a com --link.'
+    then: 'Uma rodada por proposta, {n} ao todo, nesta ordem — cada linha `prepare` acima abre uma. A lista está em {path}'
+    no_repository: 'nenhum repositório onde procurar: nenhum sob {profiles} tem perfil e checkout. Nomeie um com --repo'
+    nothing_read: 'nenhum repositório pôde ser lido — {reasons}'
   threads:
     none: '{proposal} não tem thread aberta'
     read: '{proposal}: {n} thread(s) aberta(s) a responder, {summaries} resumo(s) do revisor'

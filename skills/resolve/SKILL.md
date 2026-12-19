@@ -140,6 +140,18 @@ in no commit yet: **never `deliver.py release` it** (the command refuses, and sa
 keep the work). A doubt of the reader is shown and holds nothing. What both agents saw
 and no thread asked is listed under "after this round": an item of its own.
 
+## What the round teaches
+
+Each thread answered `fixed` leaves a **lesson** — what would have kept the writer from
+writing that defect, as one instruction. The report lists them; a round that stands
+counts them into the ledgers every writer reads before the next change (`conclude`
+prints where; `lessons.py list` prints them all). A check, never a gate: a fix that left
+no lesson holds nothing, and the report says how many did.
+
+When the request names an **item** and not a proposal — or the item has more than one —
+the door is `skills/resolve-by-card/SKILL.md`: it finds the proposals and conducts one
+of these rounds for each.
+
 ## Who authorises what
 
 | Act | By default | With `forge.delegated_answers: true` in `prumo.yml` |

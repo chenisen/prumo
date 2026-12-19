@@ -853,6 +853,50 @@
                   "null"
                 ],
                 "description": "for a thread the review set aside and the round fixed all the same: the thread — not set aside, fixed in this round — whose defect it shares, on the same path of code"
+              },
+              "lesson": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "for a fixed thread: what the defect teaches whoever writes next — the lesson on file it repeats, or a new rule. Counted into the writers' reading when the round stands; holds nothing",
+                "required": [
+                  "again",
+                  "rule",
+                  "kind",
+                  "scope"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "again": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "rule": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "sibling_unreached",
+                      "unhandled_state",
+                      "contract",
+                      "proof",
+                      "convention",
+                      "scope",
+                      "duplication",
+                      "wording",
+                      "other"
+                    ]
+                  },
+                  "scope": {
+                    "enum": [
+                      "repository",
+                      "method"
+                    ]
+                  }
+                }
               }
             }
           }

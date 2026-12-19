@@ -129,6 +129,7 @@ deliver:
     release_not_yet: 'the worktree {path} holds {n} uncommitted file(s): do NOT release it — the next attempt writes there'
     help_release_force: 'remove the worktree even with uncommitted work in it — that work is lost'
     then_publish: 'Then, with the person''s word: resolve.py publish --package {path} --dry-run — and again without --dry-run'
+    lessons_kept: 'Lessons for the writers: {new} new, {again} seen again — {path}'
     no_worktree: 'profile `{repo}` opts out of the worktree — this delivery is cut in the checkout itself'
     evidence_needs_delivered: '{path} holds no delivered record — evidence illustrates a delivery that is done'
     evidence_is_the_tests: 'the profile declares no `delivery.evidence` — the tests above are the evidence'
@@ -233,6 +234,9 @@ deliver:
     thread_siblings: siblings
     thread_follow_up: follow-up
     thread_reply: reply
+    lessons: 'What this round teaches whoever writes next'
+    lesson_again: 'said before: {id}'
+    lessons_missing: '{n} fixed thread(s) left no lesson'
     red_on_base_yes: red on the base
     red_on_base_no: NOT read red on the base
     no_test: 'no test — {reason}'
@@ -415,6 +419,7 @@ forge:
     reply: 'reply on a thread'
     close: 'close a thread'
     rerequest: 'ask for the review again'
+    list_proposals: 'list the open proposals'
 guard:
   answers_not_delegated: 'publishing a round of answers — the push, the replies, closing the threads — is a person''s act, unless the owner of this installation delegated it with `forge.delegated_answers: true` in prumo.yml'
   held_by_dirty: 'held by {marker}, of {package}, {minutes} min old. Its worktree holds {n} uncommitted file(s): commit them by name (`git add -- <files>`) — releasing it would discard them'
@@ -637,13 +642,43 @@ report:
   verdict_routes: '{n} route(s) open against the delivery, listed in section 2.'
   verdict_title: Verdict
   where: Where
+lessons:
+  deliveries: 'seen on {n} deliveries'
+  once: 'seen once'
+  left_out: '- … and {n} more, left out for length: `lessons.py list` prints them all'
+  none: 'No lesson on file yet: a round of answers leaves one per thread it fixes.'
+  of_method: 'method — read by the writers of every repository'
+  candidates: 'A lesson seen on {n} or more deliveries is a pattern: write it into the writer agent or the repository''s profile, then `lessons.py retire` it.'
+  is_retired: 'retired: {reason}'
+  retired: 'retired {id}: {rule}'
+  unknown: 'no lesson {id} in {path}'
+  help:
+    all: 'the retired ones too'
+
 resolve:
   help:
+    proposals: 'find an item''s open proposals across the repositories, with the threads that wait on each'
+    proposals_repo: 'a repository to look in; repeat. Default: every one with a profile and a checkout'
+    proposals_link: 'a proposal the item itself links to; repeat'
     threads: 'read a proposal''s open threads from the forge into the file a round takes'
     publish: 'after a round that stands: push, reply, close, ask for the review again, read back'
     proposal: 'the proposal''s number, when the round was prepared with --threads'
     follow_up: 'the link of the follow-up item of a deferred thread; repeat per thread'
     dry_run: 'print every act with its text; call no forge, push nothing'
+  proposals:
+    title: 'Item {item}: {n} open proposal(s) in {repos} repository(ies) read — {waiting} with threads to answer'
+    draft: 'draft'
+    waiting: '{n} thread(s) to answer ({set_aside} set aside by the review), {summaries} summary(ies)'
+    nothing_open: 'nothing open to answer'
+    not_open: '{state} — left out'
+    by_link_only: 'named by the item''s link; neither its branch nor its title carries {item}'
+    not_linked: 'carries the item''s id, and is not among the links given'
+    unplaced: '{link} — a proposal of no repository read here'
+    unread: 'NOT READ: {repo} — {reason}'
+    none: 'No open proposal carries {item} in its branch or title. If the item links to one, pass it with --link.'
+    then: 'One round per proposal, {n} in all, in this order — each `prepare` line above opens one. The listing is in {path}'
+    no_repository: 'no repository to look in: none under {profiles} has both a profile and a checkout. Name one with --repo'
+    nothing_read: 'no repository could be read — {reasons}'
   threads:
     none: '{proposal} has no open thread'
     read: '{proposal}: {n} open thread(s) to answer, {summaries} summary(ies) of the reviewer'

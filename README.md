@@ -77,7 +77,9 @@ prumo/
 │   ├── providers.py             prumo.yml: paths, tracker, forge, language
 │   ├── forge.py                 the forge, called: the interface and the rules of reading a proposal's threads
 │   ├── forge_adapters.py        one class per provider behind that interface — the only file that names one
-│   ├── resolve.py               a round of answers at its two ends: read the threads, publish the answers
+│   ├── resolve.py               a round of answers at its two ends: read the threads, publish the answers —
+│   │                            and, one step before, which proposals an item has
+│   ├── lessons.py               what reviews of delivered code taught whoever writes: counted, and handed back
 │   ├── i18n.py                  message catalogues; a missing key raises
 │   ├── common.py                the 18 classes, shared helpers
 │   ├── preflight.py             F0 — what THIS environment can do
@@ -112,6 +114,7 @@ prumo/
 │   ├── task-review/SKILL.md     what Claude Code loads as `/prumo:task-review`
 │   ├── deliver/SKILL.md         the delivery's twelve rules and its sequence
 │   ├── resolve/SKILL.md         the open threads of an outside review, one answer each
+│   ├── resolve-by-card/SKILL.md the same, from the item: every proposal it has, one round each
 │   ├── run/SKILL.md             the route, closed to the model
 │   ├── approve/SKILL.md         a person's approval of a plan, closed to the model
 │   ├── five-axis-review/        correctness, readability, architecture, security, performance
@@ -577,6 +580,48 @@ files a delivery touched at `conclude`, where what it accuses holds the delivery
 
 `--answers-review` without `--threads` is the same round for a review that came as
 prose: it goes through the measured delivery, read by the sceptic.
+
+#### From the item: `resolve-by-card`
+
+A person rarely has a repository, a branch and a proposal number in hand: they have the
+item. And an item often has more than one proposal — a back-end and the front that
+consumes it — reviewed at different times.
+
+```
+resolve.py proposals --item C --item-file ITEM.md [--link <a proposal the item links to>] [--repo R]
+```
+
+It reads, and only reads: in every repository with a profile and a checkout (or the ones
+named), every **open** proposal whose **branch or title** carries the item's id as a
+whole token — never its description — plus the proposals the item itself links to. For
+each: how many threads wait, how many the reviewer set aside, and the `prepare` line of
+its round. A repository the forge refused is `NOT READ`, never "none there"; a proposal
+found by the id and not among the item's links — or the other way round — is said, and
+the conductor asks once. Then **one round per proposal**, one at a time; a thread whose
+fix changes what another proposal of the same item consumes is a person's. The method
+calls no tracker: the item, and its links, arrive read by whoever conducts.
+
+#### What a round teaches whoever writes
+
+A reviewer naming a defect in code this harness delivered, fixed with a test, is the
+strongest thing the method learns about its own writing — and it was spent on one
+proposal. Now **each thread a round answers `fixed` leaves a lesson**: what would have
+kept the writer from writing that defect, as one instruction to a writer who never saw
+the code, with a `kind` from a closed list and a `scope` — `repository`, or `method`
+when it holds anywhere. The resolver writes it, or names the lesson on file that already
+says it.
+
+- A round that **stands** counts its lessons into ledgers kept beside the knowledge
+  files, outside the repository: one per repository, one for the method. No item, no
+  proposal, no commit is kept — only how many deliveries a lesson was seen on.
+- **Every writer reads them** from then on: `change-writer`, `incident-fixer` and the
+  next `review-resolver` get the standing lessons of the repository and of the method
+  with their request, what recurs first. Never a reader or a sceptic.
+- **A check, never a gate**: no round is held for a lesson, no delivery widened for one.
+- `lessons.py list` prints them. Seen on two deliveries, a lesson is a pattern — the
+  candidate to become text in a writer agent or in the repository's profile; then
+  `lessons.py retire` takes it out of the reading, and a review that meets it again
+  puts it back.
 
 ### How this method changes
 

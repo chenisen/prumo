@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """A round of answers, at its two ends: the threads read from the proposal, and the
-answers taken back to it.
+answers taken back to it — and, one step before, which proposals an item has.
+
+    resolve.py proposals --item C [--repo R ...] [--link URL ...] [--item-file FILE]
+        finds the item's open proposals — the ones whose branch or title carries its id,
+        in every repository of the installation that has a profile and a checkout (or in
+        the ones named), plus the ones the item itself links to — and says, for each,
+        how many threads wait for an answer and the `prepare` line of its round. One
+        round per proposal. Reads only.
 
     resolve.py threads --repo R --proposal N [--out FILE]
         reads the proposal's open threads from the forge and writes them as the file
@@ -33,8 +40,8 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from common import (MissingConfiguration, InvalidConfiguration, UsageError, cfg, dir_packages,
-                    dir_repositories, hint_config, read_json, write_json)
-from forge import ForgeError, answerable, client_for
+                    dir_profiles, dir_repositories, hint_config, read_json, write_json)
+from forge import ForgeError, answerable, client_for, of_item
 from i18n import t
 
 JOURNAL = "published.json"
@@ -64,6 +71,96 @@ def threads(args, client=None) -> int:
         print(f"  {x['id']:4} {x.get('where') or '—'}" + (f"  [{marks}]" if marks else ""))
         print(f"       {first[:110]}")
     print("\n" + t("resolve.threads.then", repo=args.repo, path=out))
+    return 0
+
+
+def repositories_read() -> list[str]:
+    """Every repository the installation knows AND holds: a profile, and a checkout to
+    read the project's address from."""
+    return sorted(p.stem for p in dir_profiles().glob("*.yml")
+                  if (dir_repositories() / p.stem / ".git").exists())
+
+
+def proposals_of_item(item, repos: list[str], links: list[str], client_of) -> dict:
+    """`{"proposals": [...], "unread": [{"repo", "reason"}], "unplaced": [link]}` — every
+    proposal of the item, open or named by a link, each with where it was found (`by`:
+    `id`, `link` or `both`) and, when open, how many threads wait. A repository the
+    forge refused is said, never counted as having none."""
+    found, unread, placed = [], [], set()
+    for repo in repos:
+        try:
+            client = client_of(repo)
+            mine = {p["number"]: {**p, "repo": repo, "by": "id"} for p in of_item(client.open_proposals(), item)}
+            for link in links:
+                number = client.number_of(link)
+                if number is None:
+                    continue
+                placed.add(link)
+                if number in mine:
+                    mine[number]["by"] = "both"
+                else:
+                    mine[number] = {**client.proposal(number), "repo": repo, "by": "link"}
+            for p in mine.values():
+                if p.get("state", "open") == "open":
+                    threads = client.list_open_threads(p["number"])
+                    waiting = answerable(threads)
+                    p.update(threads=len(waiting), set_aside=sum(1 for x in waiting if x.get("deferred")),
+                             summaries=len(threads) - len(waiting))
+                found.append(p)
+        except ForgeError as e:
+            unread.append({"repo": repo, "reason": str(e)})
+    found.sort(key=lambda p: (repos.index(p["repo"]), int(p["number"]) if str(p["number"]).isdigit() else 0))
+    return {"proposals": found, "unread": unread, "unplaced": [x for x in links if x not in placed]}
+
+
+def proposals(args, client_of=None) -> int:
+    forge = cfg().forge
+    if client_of is None:
+        if not forge.token():
+            raise ForgeError(t("forge.no_token", tokens=", ".join(forge.tokens),
+                               file=forge.token_file or "forge.token_file"))
+        client_of = lambda repo: client_for(forge, dir_repositories() / repo)   # noqa: E731
+    repos = list(dict.fromkeys(args.repo or repositories_read()))
+    if not repos:
+        raise UsageError(t("resolve.proposals.no_repository", profiles=dir_profiles()))
+    links = list(dict.fromkeys(args.link or []))
+    read = proposals_of_item(args.item, repos, links, client_of)
+    if len(read["unread"]) == len(repos):
+        raise ForgeError(t("resolve.proposals.nothing_read", reasons="; ".join(
+            f"{u['repo']} — {u['reason']}" for u in read["unread"][:3])))
+    out = pathlib.Path(args.out or dir_packages() / f"proposals-of-{args.item}.json")
+    write_json(out, {"item": str(args.item), **read})
+
+    opened = [p for p in read["proposals"] if p.get("state", "open") == "open"]
+    waiting = [p for p in opened if p["threads"]]
+    print(t("resolve.proposals.title", item=args.item, n=len(opened), repos=len(repos) - len(read["unread"]),
+            waiting=len(waiting)))
+    item_file = args.item_file or "<ITEM.md>"
+    for p in read["proposals"]:
+        label = forge.label(p["number"])
+        head = (f"  {p['repo']}  {label}  {p['branch']} → {p['target']}"
+                + (f"  [{t('resolve.proposals.draft')}]" if p.get("draft") else ""))
+        if p.get("state", "open") != "open":
+            print(head + "  — " + t("resolve.proposals.not_open", state=p["state"]))
+            continue
+        print(head + "  — " + (t("resolve.proposals.waiting", n=p["threads"], set_aside=p["set_aside"],
+                                 summaries=p["summaries"]) if p["threads"]
+                               else t("resolve.proposals.nothing_open")))
+        if p["by"] == "link":
+            print("      " + t("resolve.proposals.by_link_only", item=args.item))
+        elif p["by"] == "id" and links:
+            print("      " + t("resolve.proposals.not_linked"))
+        if p["threads"]:
+            print(f"      deliver.py prepare --repo {p['repo']} --item {args.item} --item-file {item_file} "
+                  f"--branch {p['branch']} --proposal {p['number']}")
+    for link in read["unplaced"]:
+        print("  " + t("resolve.proposals.unplaced", link=link))
+    for u in read["unread"]:
+        print("  " + t("resolve.proposals.unread", repo=u["repo"], reason=u["reason"]))
+    if not opened:
+        print("\n" + t("resolve.proposals.none", item=args.item))
+    elif waiting:
+        print("\n" + t("resolve.proposals.then", n=len(waiting), path=out))
     return 0
 
 
@@ -304,6 +401,12 @@ def publish(args, client=None, push=push_branch) -> int:
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True)
+    f = sub.add_parser("proposals", help=t("resolve.help.proposals"))
+    f.add_argument("--item", required=True)
+    f.add_argument("--repo", action="append", help=t("resolve.help.proposals_repo"))
+    f.add_argument("--link", action="append", help=t("resolve.help.proposals_link"))
+    f.add_argument("--item-file", dest="item_file")
+    f.add_argument("--out")
     r = sub.add_parser("threads", help=t("resolve.help.threads"))
     r.add_argument("--repo", required=True)
     r.add_argument("--proposal", required=True)
@@ -317,7 +420,7 @@ def main() -> int:
     args = p.parse_args()
     hint_config(getattr(args, "package", None))
     try:
-        return threads(args) if args.command == "threads" else publish(args)
+        return {"threads": threads, "proposals": proposals, "publish": publish}[args.command](args)
     except (MissingConfiguration, InvalidConfiguration) as e:
         print(t("config.impediment", reason=e))
         return 2
